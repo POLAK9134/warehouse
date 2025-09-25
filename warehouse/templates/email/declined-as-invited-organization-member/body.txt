@@ -1,0 +1,11 @@
+{# SPDX-License-Identifier: Apache-2.0 -#}
+
+{% extends "email/_base/body.txt" %}
+
+{% block content %}
+{% trans organization_name=organization_name %}You have declined an invitation to join the "{{ organization_name }}" organization{% endtrans %}.
+{% endblock %}
+
+{% block reason %}
+{% trans %}You are receiving this because you were invited to join this organization.{% endtrans %}
+{% endblock %}

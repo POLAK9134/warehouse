@@ -1,0 +1,13 @@
+{# SPDX-License-Identifier: Apache-2.0 -#}
+
+{% extends "email/_base/body.txt" %}
+
+{% set site = request.registry.settings["site.name"] %}
+
+{% block content %}
+{% trans role=role, site=site, project=project, submitter=submitter %}Your team has been added with {{ role }} permissions to the {{ site }} project {{ project }} by {{ submitter }}.{% endtrans %}
+{% endblock %}
+
+{% block reason %}
+{% trans submitter=submitter, site=site %}You are receiving this because your team has been added by {{ submitter }} to a project on {{ site }}.{% endtrans %}
+{% endblock %}

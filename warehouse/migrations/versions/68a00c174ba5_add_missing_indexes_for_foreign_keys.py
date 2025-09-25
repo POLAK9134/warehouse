@@ -1,14 +1,4 @@
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-# http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
 """
 add missing indexes for foreign keys
 
@@ -33,16 +23,17 @@ def upgrade():
     op.create_index(
         op.f("ix_ses_events_email_id"), "ses_events", ["email_id"], unique=False
     )
-    # CREATE INDEX CONCURRENTLY cannot happen inside a transaction. We'll close
-    # our transaction here and issue the statement.
-    op.execute("COMMIT")
-    op.create_index(
-        "journals_submitted_by_idx",
-        "journals",
-        ["submitted_by"],
-        unique=False,
-        postgresql_concurrently=True,
-    )
+    # CREATE INDEX CONCURRENTLY cannot happen inside a transaction. We'll run this
+    # outside of the transaction for the migration.
+    op.get_bind().commit()
+    with op.get_context().autocommit_block():
+        op.create_index(
+            "journals_submitted_by_idx",
+            "journals",
+            ["submitted_by"],
+            unique=False,
+            postgresql_concurrently=True,
+        )
 
 
 def downgrade():

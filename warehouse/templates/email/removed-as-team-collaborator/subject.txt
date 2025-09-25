@@ -1,0 +1,5 @@
+{# SPDX-License-Identifier: Apache-2.0 -#}
+
+{% extends "email/_base/subject.txt" %}
+
+{% block subject %}{% trans project=project %}Your team was removed from the {{ project }} project{% endtrans %}{% endblock %}

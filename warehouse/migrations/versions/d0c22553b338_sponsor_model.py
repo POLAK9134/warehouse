@@ -1,14 +1,4 @@
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-# http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
 """
 Sponsor model
 
@@ -18,7 +8,6 @@ Create Date: 2021-05-26 18:23:27.021443
 """
 
 import sqlalchemy as sa
-import sqlalchemy_utils
 
 from alembic import op
 from sqlalchemy.dialects import postgresql
@@ -49,13 +38,9 @@ def upgrade():
         sa.Column("name", sa.String(), nullable=False),
         sa.Column("service", sa.String(), nullable=True),
         sa.Column("activity_markdown", sa.Text(), nullable=True),
-        sa.Column("link_url", sqlalchemy_utils.types.url.URLType(), nullable=False),
-        sa.Column(
-            "color_logo_url", sqlalchemy_utils.types.url.URLType(), nullable=False
-        ),
-        sa.Column(
-            "white_logo_url", sqlalchemy_utils.types.url.URLType(), nullable=True
-        ),
+        sa.Column("link_url", sa.Text(), nullable=False),
+        sa.Column("color_logo_url", sa.Text(), nullable=False),
+        sa.Column("white_logo_url", sa.Text(), nullable=True),
         sa.Column("is_active", sa.Boolean(), nullable=False),
         sa.Column("footer", sa.Boolean(), nullable=False),
         sa.Column("psf_sponsor", sa.Boolean(), nullable=False),

@@ -1,0 +1,10 @@
+{# SPDX-License-Identifier: Apache-2.0 -#}
+
+{% extends "email/_base/body.txt" %}
+
+{% block content %}
+You registered a pending trusted publisher for a project
+({{ project_name }}), but someone else has invalidated your pending publisher
+by creating the project, or one with a conflicting name, before you did.
+{% endblock %}
+

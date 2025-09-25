@@ -1,0 +1,5 @@
+{# SPDX-License-Identifier: Apache-2.0 -#}
+
+{% extends "email/_base/subject.txt" %}
+
+{% block subject %}{% trans organization_name=organization_name %}You have declined an invitation to join the "{{ organization_name }}" organization{% endtrans %}{% endblock %}

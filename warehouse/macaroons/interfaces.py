@@ -1,28 +1,9 @@
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-# http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
 
 from zope.interface import Interface
 
 
 class IMacaroonService(Interface):
-    def _extract_raw_macaroon(raw_macaroon):
-        """
-        Returns the base64-encoded macaroon component of a PyPI macaroon,
-        dropping the prefix.
-
-        Returns None if the macaroon is None, has no prefix, or has the
-        wrong prefix.
-        """
-
     def find_from_raw(raw_macaroon):
         """
         Returns a macaroon model from the DB from a raw macaroon, or raises
@@ -41,18 +22,29 @@ class IMacaroonService(Interface):
         macaroon.
         """
 
-    def verify(raw_macaroon, context, principals, permission):
+    def verify(raw_macaroon, request, context, permission):
         """
         Returns True if the given raw (serialized) macaroon is
-        valid for the context, principals, and requested permission.
+        valid for the request, context, and requested permission.
 
-        Raises InvalidMacaroon if the macaroon is not valid.
+        Raises InvalidMacaroonError if the macaroon is not valid.
         """
 
-    def create_macaroon(location, user_id, description, caveats):
+    def create_macaroon(
+        location,
+        description,
+        scopes,
+        *,
+        user_id=None,
+        oidc_publisher_id=None,
+        additional=None
+    ):
         """
-        Returns a new raw (serialized) macaroon. The description provided
-        is not embedded into the macaroon, only stored in the DB model.
+        Returns a tuple of a new raw (serialized) macaroon and its DB model.
+        The description provided is not embedded into the macaroon, only stored
+        in the DB model.
+
+        An associated identity (either a user or macaroon, by ID) must be specified.
         """
 
     def delete_macaroon(macaroon_id):

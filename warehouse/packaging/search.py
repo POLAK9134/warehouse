@@ -1,41 +1,26 @@
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-# http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
 
-import packaging.version
-
-from elasticsearch_dsl import Date, Document, Float, Keyword, Text, analyzer
+from opensearchpy import Date, Document, Keyword, Text, analyzer
 
 from warehouse.search.utils import doc_type
 
 EmailAnalyzer = analyzer(
     "email",
     tokenizer="uax_url_email",
-    filter=["standard", "lowercase", "stop", "snowball"],
+    filter=["lowercase", "stop", "snowball"],
 )
 
 NameAnalyzer = analyzer(
     "normalized_name",
     tokenizer="lowercase",
-    filter=["standard", "lowercase", "word_delimiter"],
+    filter=["lowercase", "word_delimiter"],
 )
 
 
 @doc_type
 class Project(Document):
-
     name = Text()
     normalized_name = Text(analyzer=NameAnalyzer)
-    version = Keyword(multi=True)
-    latest_version = Keyword()
     summary = Text(analyzer="snowball")
     description = Text(analyzer="snowball")
     author = Text()
@@ -49,19 +34,14 @@ class Project(Document):
     platform = Keyword()
     created = Date()
     classifiers = Keyword(multi=True)
-    zscore = Float()
 
     @classmethod
     def from_db(cls, release):
         obj = cls(meta={"id": release.normalized_name})
         obj["name"] = release.name
         obj["normalized_name"] = release.normalized_name
-        obj["version"] = sorted(
-            release.all_versions, key=lambda r: packaging.version.parse(r), reverse=True
-        )
-        obj["latest_version"] = release.latest_version
         obj["summary"] = release.summary
-        obj["description"] = release.description
+        obj["description"] = release.description[:5_000_000]
         obj["author"] = release.author
         obj["author_email"] = release.author_email
         obj["maintainer"] = release.maintainer
@@ -72,11 +52,10 @@ class Project(Document):
         obj["platform"] = release.platform
         obj["created"] = release.created
         obj["classifiers"] = release.classifiers
-        obj["zscore"] = release.zscore
 
         return obj
 
     class Index:
         # make sure this class can match any index so it will always be used to
-        # deserialize data coming from elasticsearch.
+        # deserialize data coming from opensearch.
         name = "*"

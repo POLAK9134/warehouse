@@ -1,14 +1,4 @@
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-# http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
 
 import pretend
 import pytest
@@ -66,7 +56,7 @@ def test_routes(warehouse):
 
         @staticmethod
         @pretend.call_recorder
-        def add_policy(name, filename):
+        def add_redirect_rule(*args, **kwargs):
             pass
 
     config = FakeConfig()
@@ -77,61 +67,74 @@ def test_routes(warehouse):
         pretend.call("force-status", r"/_force-status/{status:[45]\d\d}/"),
         pretend.call("index", "/", domain=warehouse),
         pretend.call("locale", "/locale/", domain=warehouse),
+        pretend.call("favicon.ico", "/favicon.ico", domain=warehouse),
         pretend.call("robots.txt", "/robots.txt", domain=warehouse),
+        pretend.call(
+            "funding-manifest-urls",
+            "/.well-known/funding-manifest-urls",
+            domain=warehouse,
+        ),
         pretend.call("opensearch.xml", "/opensearch.xml", domain=warehouse),
         pretend.call("index.sitemap.xml", "/sitemap.xml", domain=warehouse),
         pretend.call("bucket.sitemap.xml", "/{bucket}.sitemap.xml", domain=warehouse),
         pretend.call(
             "includes.current-user-indicator",
-            "/_includes/current-user-indicator/",
+            "/_includes/authed/current-user-indicator/",
             domain=warehouse,
         ),
         pretend.call(
-            "includes.flash-messages", "/_includes/flash-messages/", domain=warehouse
+            "includes.flash-messages",
+            "/_includes/unauthed/flash-messages/",
+            domain=warehouse,
         ),
         pretend.call(
             "includes.session-notifications",
-            "/_includes/session-notifications/",
+            "/_includes/authed/session-notifications/",
             domain=warehouse,
         ),
         pretend.call(
             "includes.current-user-profile-callout",
-            "/_includes/current-user-profile-callout/{username}",
+            "/_includes/authed/current-user-profile-callout/{username}",
             factory="warehouse.accounts.models:UserFactory",
             traverse="/{username}",
             domain=warehouse,
         ),
         pretend.call(
             "includes.edit-project-button",
-            "/_includes/edit-project-button/{project_name}",
+            "/_includes/authed/edit-project-button/{project_name}",
             factory="warehouse.packaging.models:ProjectFactory",
             traverse="/{project_name}",
             domain=warehouse,
         ),
         pretend.call(
             "includes.profile-actions",
-            "/_includes/profile-actions/{username}",
+            "/_includes/authed/profile-actions/{username}",
             factory="warehouse.accounts.models:UserFactory",
             traverse="/{username}",
             domain=warehouse,
         ),
         pretend.call(
             "includes.profile-public-email",
-            "/_includes/profile-public-email/{username}",
+            "/_includes/authed/profile-public-email/{username}",
             factory="warehouse.accounts.models:UserFactory",
             traverse="/{username}",
             domain=warehouse,
         ),
         pretend.call(
             "includes.sidebar-sponsor-logo",
-            "/_includes/sidebar-sponsor-logo/",
+            "/_includes/unauthed/sidebar-sponsor-logo/",
             domain=warehouse,
         ),
         pretend.call(
             "includes.administer-project-include",
-            "/_includes/administer-project-include/{project_name}",
-            factory="warehouse.packaging.models:ProjectFactory",
-            traverse="/{project_name}",
+            "/_includes/authed/administer-project-include/{project_name}",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "includes.administer-user-include",
+            "/_includes/authed/administer-user-include/{user_name}",
+            factory="warehouse.accounts.models:UserFactory",
+            traverse="/{user_name}",
             domain=warehouse,
         ),
         pretend.call("classifiers", "/classifiers/", domain=warehouse),
@@ -141,10 +144,21 @@ def test_routes(warehouse):
             "stats.json", "/stats/", accept="application/json", domain=warehouse
         ),
         pretend.call(
+            "security-key-giveaway", "/security-key-giveaway/", domain=warehouse
+        ),
+        pretend.call(
             "accounts.profile",
             "/user/{username}/",
             factory="warehouse.accounts.models:UserFactory",
             traverse="/{username}",
+            domain=warehouse,
+        ),
+        pretend.call("accounts.search", "/accounts/search/", domain=warehouse),
+        pretend.call(
+            "organizations.profile",
+            "/org/{organization}/",
+            factory="warehouse.organizations.models:OrganizationFactory",
+            traverse="/{organization}",
             domain=warehouse,
         ),
         pretend.call("accounts.login", "/account/login/", domain=warehouse),
@@ -179,11 +193,32 @@ def test_routes(warehouse):
             "accounts.verify-email", "/account/verify-email/", domain=warehouse
         ),
         pretend.call(
+            "accounts.verify-organization-role",
+            "/account/verify-organization-role/",
+            domain=warehouse,
+        ),
+        pretend.call(
             "accounts.verify-project-role",
             "/account/verify-project-role/",
             domain=warehouse,
         ),
+        pretend.call(
+            "accounts.view-terms-of-service",
+            "/account/view-terms-of-service/",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "manage.unverified-account", "/manage/unverified-account/", domain=warehouse
+        ),
         pretend.call("manage.account", "/manage/account/", domain=warehouse),
+        pretend.call(
+            "manage.account.publishing", "/manage/account/publishing/", domain=warehouse
+        ),
+        pretend.call(
+            "manage.account.two-factor",
+            "/manage/account/two-factor/",
+            domain=warehouse,
+        ),
         pretend.call(
             "manage.account.totp-provision",
             "/manage/account/totp-provision",
@@ -225,12 +260,160 @@ def test_routes(warehouse):
             domain=warehouse,
         ),
         pretend.call(
+            "manage.account.recovery-codes.burn",
+            "/manage/account/recovery-codes/burn",
+            domain=warehouse,
+        ),
+        pretend.call(
             "manage.account.token", "/manage/account/token/", domain=warehouse
+        ),
+        pretend.call(
+            "manage.organizations.application",
+            "/manage/organizations/application/{organization_application_id}/",
+            factory="warehouse.organizations.models:OrganizationApplicationFactory",
+            traverse="/{organization_application_id}",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "manage.organizations", "/manage/organizations/", domain=warehouse
+        ),
+        pretend.call(
+            "manage.organization.settings",
+            "/manage/organization/{organization_name}/settings/",
+            factory="warehouse.organizations.models:OrganizationFactory",
+            traverse="/{organization_name}",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "manage.organization.activate_subscription",
+            "/manage/organization/{organization_name}/subscription/activate/",
+            factory="warehouse.organizations.models:OrganizationFactory",
+            traverse="/{organization_name}",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "manage.organization.subscription",
+            "/manage/organization/{organization_name}/subscription/",
+            factory="warehouse.organizations.models:OrganizationFactory",
+            traverse="/{organization_name}",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "manage.organization.projects",
+            "/manage/organization/{organization_name}/projects/",
+            factory="warehouse.organizations.models:OrganizationFactory",
+            traverse="/{organization_name}",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "manage.organization.teams",
+            "/manage/organization/{organization_name}/teams/",
+            factory="warehouse.organizations.models:OrganizationFactory",
+            traverse="/{organization_name}",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "manage.organization.roles",
+            "/manage/organization/{organization_name}/people/",
+            factory="warehouse.organizations.models:OrganizationFactory",
+            traverse="/{organization_name}",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "manage.organization.revoke_invite",
+            "/manage/organization/{organization_name}/people/revoke_invite/",
+            factory="warehouse.organizations.models:OrganizationFactory",
+            traverse="/{organization_name}",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "manage.organization.resend_invite",
+            "/manage/organization/{organization_name}/people/resend_invite/",
+            factory="warehouse.organizations.models:OrganizationFactory",
+            traverse="/{organization_name}",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "manage.organization.change_role",
+            "/manage/organization/{organization_name}/people/change/",
+            factory="warehouse.organizations.models:OrganizationFactory",
+            traverse="/{organization_name}",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "manage.organization.delete_role",
+            "/manage/organization/{organization_name}/people/delete/",
+            factory="warehouse.organizations.models:OrganizationFactory",
+            traverse="/{organization_name}",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "manage.organization.history",
+            "/manage/organization/{organization_name}/history/",
+            factory="warehouse.organizations.models:OrganizationFactory",
+            traverse="/{organization_name}",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "manage.team.settings",
+            "/manage/organization/{organization_name}/team/{team_name}/settings/",
+            factory="warehouse.organizations.models:TeamFactory",
+            traverse="/{organization_name}/{team_name}",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "manage.team.projects",
+            "/manage/organization/{organization_name}/team/{team_name}/projects/",
+            factory="warehouse.organizations.models:TeamFactory",
+            traverse="/{organization_name}/{team_name}",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "manage.team.roles",
+            "/manage/organization/{organization_name}/team/{team_name}/members/",
+            factory="warehouse.organizations.models:TeamFactory",
+            traverse="/{organization_name}/{team_name}",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "manage.team.delete_role",
+            "/manage/organization/{organization_name}/team/{team_name}/members/delete/",
+            factory="warehouse.organizations.models:TeamFactory",
+            traverse="/{organization_name}/{team_name}",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "manage.team.history",
+            "/manage/organization/{organization_name}/team/{team_name}/history/",
+            factory="warehouse.organizations.models:TeamFactory",
+            traverse="/{organization_name}/{team_name}",
+            domain=warehouse,
         ),
         pretend.call("manage.projects", "/manage/projects/", domain=warehouse),
         pretend.call(
             "manage.project.settings",
             "/manage/project/{project_name}/settings/",
+            factory="warehouse.packaging.models:ProjectFactory",
+            traverse="/{project_name}",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "manage.project.settings.publishing",
+            "/manage/project/{project_name}/settings/publishing/",
+            factory="warehouse.packaging.models:ProjectFactory",
+            traverse="/{project_name}",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "manage.project.remove_organization_project",
+            "/manage/project/{project_name}/remove_organization_project/",
+            factory="warehouse.packaging.models:ProjectFactory",
+            traverse="/{project_name}",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "manage.project.transfer_organization_project",
+            "/manage/project/{project_name}/transfer_organization_project/",
             factory="warehouse.packaging.models:ProjectFactory",
             traverse="/{project_name}",
             domain=warehouse,
@@ -292,8 +475,36 @@ def test_routes(warehouse):
             domain=warehouse,
         ),
         pretend.call(
+            "manage.project.change_team_project_role",
+            "/manage/project/{project_name}/collaboration/change_team/",
+            factory="warehouse.packaging.models:ProjectFactory",
+            traverse="/{project_name}",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "manage.project.delete_team_project_role",
+            "/manage/project/{project_name}/collaboration/delete_team/",
+            factory="warehouse.packaging.models:ProjectFactory",
+            traverse="/{project_name}",
+            domain=warehouse,
+        ),
+        pretend.call(
             "manage.project.documentation",
             "/manage/project/{project_name}/documentation/",
+            factory="warehouse.packaging.models:ProjectFactory",
+            traverse="/{project_name}",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "manage.project.archive",
+            "/manage/project/{project_name}/archive/",
+            factory="warehouse.packaging.models:ProjectFactory",
+            traverse="/{project_name}",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "manage.project.unarchive",
+            "/manage/project/{project_name}/unarchive/",
             factory="warehouse.packaging.models:ProjectFactory",
             traverse="/{project_name}",
             domain=warehouse,
@@ -306,15 +517,15 @@ def test_routes(warehouse):
             domain=warehouse,
         ),
         pretend.call(
-            "manage.project.journal",
-            "/manage/project/{project_name}/journal/",
+            "packaging.project",
+            "/project/{name}/",
             factory="warehouse.packaging.models:ProjectFactory",
-            traverse="/{project_name}",
+            traverse="/{name}",
             domain=warehouse,
         ),
         pretend.call(
-            "packaging.project",
-            "/project/{name}/",
+            "packaging.project.submit_malware_observation",
+            "/project/{name}/submit-malware-report/",
             factory="warehouse.packaging.models:ProjectFactory",
             traverse="/{name}",
             domain=warehouse,
@@ -335,7 +546,11 @@ def test_routes(warehouse):
             "/rss/project/{name}/releases.xml",
             factory="warehouse.packaging.models:ProjectFactory",
             traverse="/{name}/",
-            read_only=True,
+            domain=warehouse,
+        ),
+        pretend.call(
+            "integrations.secrets.disclose-token",
+            "/_/secrets/disclose-token",
             domain=warehouse,
         ),
         pretend.call(
@@ -348,45 +563,80 @@ def test_routes(warehouse):
             "/_/vulnerabilities/osv/report",
             domain=warehouse,
         ),
-        pretend.call("legacy.api.simple.index", "/simple/", domain=warehouse),
+        pretend.call("api.billing.webhook", "/billing/webhook/", domain=warehouse),
+        pretend.call("api.simple.index", "/simple/", domain=warehouse),
         pretend.call(
-            "legacy.api.simple.detail",
+            "api.simple.detail",
             "/simple/{name}/",
             factory="warehouse.packaging.models:ProjectFactory",
             traverse="/{name}/",
-            read_only=True,
+            domain=warehouse,
+        ),
+        # API URLs
+        pretend.call(
+            "api.echo",
+            "/danger-api/echo",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "api.projects.observations",
+            "/danger-api/projects/{name}/observations",
+            factory="warehouse.packaging.models:ProjectFactory",
+            traverse="/{name}",
+            domain=warehouse,
+        ),
+        # PEP 740 URLs
+        pretend.call(
+            "integrity.provenance",
+            "/integrity/{project_name}/{release}/{filename}/provenance",
+            factory="warehouse.packaging.models:ProjectFactory",
+            traverse="/{project_name}/{release}/{filename}",
+            domain=warehouse,
+        ),
+        # Mock URLs
+        pretend.call(
+            "mock.billing.checkout-session",
+            "/mock/billing/{organization_name}/checkout/",
+            factory="warehouse.organizations.models:OrganizationFactory",
+            traverse="/{organization_name}",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "mock.billing.portal-session",
+            "/mock/billing/{organization_name}/portal/",
+            factory="warehouse.organizations.models:OrganizationFactory",
+            traverse="/{organization_name}",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "mock.billing.trigger-checkout-session-completed",
+            "/mock/billing/{organization_name}/checkout/completed/",
+            factory="warehouse.organizations.models:OrganizationFactory",
+            traverse="/{organization_name}",
             domain=warehouse,
         ),
         pretend.call(
             "legacy.api.json.project",
             "/pypi/{name}/json",
-            factory="warehouse.packaging.models:ProjectFactory",
-            traverse="/{name}",
-            read_only=True,
+            factory="warehouse.legacy.api.json.latest_release_factory",
             domain=warehouse,
         ),
         pretend.call(
             "legacy.api.json.project_slash",
             "/pypi/{name}/json/",
-            factory="warehouse.packaging.models:ProjectFactory",
-            traverse="/{name}",
-            read_only=True,
+            factory="warehouse.legacy.api.json.latest_release_factory",
             domain=warehouse,
         ),
         pretend.call(
             "legacy.api.json.release",
             "/pypi/{name}/{version}/json",
-            factory="warehouse.packaging.models:ProjectFactory",
-            traverse="/{name}/{version}",
-            read_only=True,
+            factory="warehouse.legacy.api.json.release_factory",
             domain=warehouse,
         ),
         pretend.call(
             "legacy.api.json.release_slash",
             "/pypi/{name}/{version}/json/",
-            factory="warehouse.packaging.models:ProjectFactory",
-            traverse="/{name}/{version}",
-            read_only=True,
+            factory="warehouse.legacy.api.json.release_factory",
             domain=warehouse,
         ),
         pretend.call("legacy.docs", docs_route_url),
@@ -397,28 +647,47 @@ def test_routes(warehouse):
             "sitemap",
             "/sitemap/",
             "pages/sitemap.html",
+            route_kw={"domain": warehouse},
             view_kw={"has_translations": True},
         ),
         pretend.call(
-            "help", "/help/", "pages/help.html", view_kw={"has_translations": True}
+            "help",
+            "/help/",
+            "pages/help.html",
+            route_kw={"domain": warehouse},
+            view_kw={"has_translations": True},
         ),
         pretend.call(
             "security",
             "/security/",
             "pages/security.html",
+            route_kw={"domain": warehouse},
             view_kw={"has_translations": True},
         ),
         pretend.call(
             "sponsors",
             "/sponsors/",
-            "warehouse:templates/pages/sponsors.html",
+            "pages/sponsors.html",
+            route_kw={"domain": warehouse},
+            view_kw={"has_translations": True},
+        ),
+        pretend.call(
+            "trademarks",
+            "/trademarks/",
+            "pages/trademarks.html",
+            route_kw={"domain": warehouse},
             view_kw={"has_translations": True},
         ),
     ]
 
     assert config.add_redirect.calls == [
         pretend.call("/sponsor/", "/sponsors/", domain=warehouse),
+        pretend.call("/u/{username}/", "/user/{username}/", domain=warehouse),
+        pretend.call("/2fa/", "/manage/account/two-factor/", domain=warehouse),
         pretend.call("/p/{name}/", "/project/{name}/", domain=warehouse),
+        pretend.call(
+            "/p/{name}/{version}/", "/project/{name}/{version}/", domain=warehouse
+        ),
         pretend.call("/pypi/{name}/", "/project/{name}/", domain=warehouse),
         pretend.call(
             "/pypi/{name}/{version}/", "/project/{name}/{version}/", domain=warehouse
@@ -428,6 +697,17 @@ def test_routes(warehouse):
             "/packages/{path:.*}",
             "https://files.example.com/packages/{path}",
             domain=warehouse,
+        ),
+    ]
+
+    assert config.add_redirect_rule.calls == [
+        pretend.call(
+            f"https?://({warehouse}|localhost)/policy/terms-of-use/",
+            "https://policies.python.org/pypi.org/Terms-of-Use/",
+        ),
+        pretend.call(
+            f"https?://({warehouse}|localhost)/policy/acceptable-use-policy/",
+            "https://policies.python.org/pypi.org/Acceptable-Use-Policy/",
         ),
     ]
 
@@ -455,17 +735,21 @@ def test_routes(warehouse):
 
     assert config.add_xmlrpc_endpoint.calls == [
         pretend.call(
-            "pypi", pattern="/pypi", header="Content-Type:text/xml", domain=warehouse
+            "xmlrpc.pypi",
+            pattern="/pypi",
+            header="Content-Type:text/xml",
+            domain=warehouse,
         ),
         pretend.call(
-            "pypi_slash",
+            "xmlrpc.pypi_slash",
             pattern="/pypi/",
             header="Content-Type:text/xml",
             domain=warehouse,
         ),
         pretend.call(
-            "RPC2", pattern="/RPC2", header="Content-Type:text/xml", domain=warehouse
+            "xmlrpc.RPC2",
+            pattern="/RPC2",
+            header="Content-Type:text/xml",
+            domain=warehouse,
         ),
     ]
-
-    assert config.add_policy.calls == [pretend.call("terms-of-use", "terms.md")]

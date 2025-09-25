@@ -1,28 +1,20 @@
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-# http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
 
 from ...common.db.sponsors import SponsorFactory
 
 
 def test_sponsor_color_logo_img_tag(db_request):
     sponsor = SponsorFactory.create()
-    expected = f'<img src="{ sponsor.color_logo_url }" alt="{ sponsor.name }">'
+    expected = f'<img src="{sponsor.color_logo_url}" alt="" loading="lazy">'
     assert sponsor.color_logo_img == expected
 
 
 def test_sponsor_white_logo_img_tag(db_request):
     sponsor = SponsorFactory.create()
-    expected = f'<img class="sponsors__image" \
-                  src="{ sponsor.white_logo_url }" alt="{ sponsor.name }">'
+    expected = (
+        f'<img class="sponsors__image" src="{sponsor.white_logo_url}"'
+        + ' alt="" loading="lazy">'
+    )
     assert sponsor.white_logo_img == expected
 
     # should return empty string if no white logo
@@ -46,7 +38,7 @@ def test_activity_property_render_markdown_content(db_request):
 def test_ensure_activity_markdown_is_safe_against_xss(db_request):
     sponsor = SponsorFactory.create()
     sponsor.activity_markdown = r"[XSS](javascript://www.google.com%0Aprompt(1))"
-    expected = "<p><a>XSS</a></p>"
+    expected = '<p><a rel="nofollow">XSS</a></p>'
     assert sponsor.activity.strip() == expected.strip()
     # empty string if no data
     sponsor.activity_markdown = None

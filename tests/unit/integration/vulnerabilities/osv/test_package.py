@@ -1,14 +1,4 @@
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-# http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
 
 import json
 import time
@@ -22,8 +12,7 @@ from warehouse.integrations.vulnerabilities import osv
 
 
 class TestVulnerabilityReportVerifier:
-    def test_init(self):
-        metrics = pretend.stub()
+    def test_init(self, metrics):
         session = pretend.stub()
         cache = integrations.PublicKeysCache(cache_time=12)
 
@@ -37,7 +26,7 @@ class TestVulnerabilityReportVerifier:
         assert vuln_report_verifier._metrics is metrics
         assert vuln_report_verifier._public_keys_cache is cache
 
-    def test_verify_cache_miss(self):
+    def test_verify_cache_miss(self, metrics):
         # Example taken from
         # https://gist.github.com/ewjoachim/7dde11c31d9686ed6b4431c3ca166da2
         meta_payload = {
@@ -57,7 +46,6 @@ class TestVulnerabilityReportVerifier:
             json=lambda: meta_payload, raise_for_status=lambda: None
         )
         session = pretend.stub(get=lambda *a, **k: response)
-        metrics = pretend.stub(increment=pretend.call_recorder(lambda str: None))
         cache = integrations.PublicKeysCache(cache_time=12)
         vuln_report_verifier = osv.VulnerabilityReportVerifier(
             public_keys_api_url="http://foo",
@@ -90,9 +78,8 @@ class TestVulnerabilityReportVerifier:
             pretend.call("warehouse.vulnerabilities.osv.auth.success"),
         ]
 
-    def test_verify_cache_hit(self):
+    def test_verify_cache_hit(self, metrics):
         session = pretend.stub()
-        metrics = pretend.stub(increment=pretend.call_recorder(lambda str: None))
         cache = integrations.PublicKeysCache(cache_time=12)
         cache.cached_at = time.time()
         cache.cache = [
@@ -137,8 +124,7 @@ class TestVulnerabilityReportVerifier:
             pretend.call("warehouse.vulnerabilities.osv.auth.success"),
         ]
 
-    def test_verify_error(self):
-        metrics = pretend.stub(increment=pretend.call_recorder(lambda str: None))
+    def test_verify_error(self, metrics):
         cache = integrations.PublicKeysCache(cache_time=12)
         vuln_report_verifier = osv.VulnerabilityReportVerifier(
             public_keys_api_url="http://foo",
@@ -147,7 +133,7 @@ class TestVulnerabilityReportVerifier:
             public_keys_cache=cache,
         )
         vuln_report_verifier.retrieve_public_key_payload = pretend.raiser(
-            integrations.InvalidPayloadSignature("Bla", "bla")
+            integrations.InvalidPayloadSignatureError("Bla", "bla")
         )
 
         assert (
@@ -177,12 +163,11 @@ class TestVulnerabilityReportVerifier:
             json=lambda: meta_payload, raise_for_status=lambda: None
         )
         session = pretend.stub(get=pretend.call_recorder(lambda *a, **k: response))
-        metrics = pretend.stub(increment=pretend.call_recorder(lambda str: None))
 
         vuln_report_verifier = osv.VulnerabilityReportVerifier(
             public_keys_api_url="http://foo",
             session=session,
-            metrics=metrics,
+            metrics=pretend.stub(),
             public_keys_cache=pretend.stub(),
         )
         assert vuln_report_verifier.retrieve_public_key_payload() == meta_payload
@@ -193,7 +178,6 @@ class TestVulnerabilityReportVerifier:
         ]
 
     def test_get_cached_public_key_cache_hit(self):
-        metrics = pretend.stub()
         session = pretend.stub()
         cache = integrations.PublicKeysCache(cache_time=12)
         cache_value = pretend.stub()
@@ -202,25 +186,24 @@ class TestVulnerabilityReportVerifier:
         vuln_report_verifier = osv.VulnerabilityReportVerifier(
             public_keys_api_url="http://foo",
             session=session,
-            metrics=metrics,
+            metrics=pretend.stub(),
             public_keys_cache=cache,
         )
 
         assert vuln_report_verifier._get_cached_public_keys() is cache_value
 
     def test_get_cached_public_key_cache_miss_no_cache(self):
-        metrics = pretend.stub()
         session = pretend.stub()
         cache = integrations.PublicKeysCache(cache_time=12)
 
         vuln_report_verifier = osv.VulnerabilityReportVerifier(
             public_keys_api_url="http://foo",
             session=session,
-            metrics=metrics,
+            metrics=pretend.stub(),
             public_keys_cache=cache,
         )
 
-        with pytest.raises(integrations.CacheMiss):
+        with pytest.raises(integrations.CacheMissError):
             vuln_report_verifier._get_cached_public_keys()
 
     def test_retrieve_public_key_payload_http_error(self):
@@ -316,7 +299,7 @@ class TestVulnerabilityReportVerifier:
         assert cache.cache == keys
 
     @pytest.mark.parametrize(
-        "payload, expected",
+        ("payload", "expected"),
         [
             ([], "Payload is not a dict but: []"),
             ({}, "Payload misses 'public_keys' attribute"),
@@ -376,7 +359,7 @@ class TestVulnerabilityReportVerifier:
             public_keys_cache=pretend.stub(),
         )
 
-        with pytest.raises(integrations.InvalidPayloadSignature) as exc:
+        with pytest.raises(integrations.InvalidPayloadSignatureError) as exc:
             vuln_report_verifier._check_public_key(public_keys=[], key_id="c")
 
         assert str(exc.value) == "Key c not found in public keys"
@@ -437,7 +420,7 @@ class TestVulnerabilityReportVerifier:
             b'"link":"vulns.com/vuln_id",'
             b'"aliases":["vuln_alias"]}]'
         )
-        with pytest.raises(integrations.InvalidPayloadSignature) as exc:
+        with pytest.raises(integrations.InvalidPayloadSignatureError) as exc:
             vuln_report_verifier._check_signature(
                 payload=payload, public_key=public_key, signature=signature
             )
@@ -457,7 +440,7 @@ class TestVulnerabilityReportVerifier:
 
         payload = "yeah, nope, that won't pass"
 
-        with pytest.raises(integrations.InvalidPayloadSignature) as exc:
+        with pytest.raises(integrations.InvalidPayloadSignatureError) as exc:
             vuln_report_verifier._check_signature(
                 payload=payload, public_key=public_key, signature=signature
             )

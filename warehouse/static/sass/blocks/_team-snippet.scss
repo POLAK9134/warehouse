@@ -1,0 +1,21 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
+@import "snippet";
+
+/*
+  A card that contains information about a team. Often found in team lists.
+  The card can be an "a" or "div" element, but if it contains a link, choosing
+  a top-level "a" element is recommended for accessibility reasons.
+
+  <a class="team-snippet" href="/link/to/target">
+    <h3 class="team-snippet__title">
+      // Package title
+      <span class="team-snippet__version">// Version</span> // Optional!
+    </h3>
+    <p class="team-snippet__description">// Description</p>
+  </a>
+*/
+
+.team-snippet {
+  @include snippet(url("../images/users.png"), url("../images/users.svg"));
+}

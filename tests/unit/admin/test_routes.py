@@ -1,14 +1,4 @@
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-# http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
 
 import pretend
 
@@ -26,21 +16,206 @@ def test_includeme():
 
     assert config.add_route.calls == [
         pretend.call("admin.dashboard", "/admin/", domain=warehouse),
-        pretend.call("admin.login", "/admin/login/", domain=warehouse),
-        pretend.call("admin.logout", "/admin/logout/", domain=warehouse),
-        pretend.call("admin.user.list", "/admin/users/", domain=warehouse),
-        pretend.call("admin.user.detail", "/admin/users/{user_id}/", domain=warehouse),
         pretend.call(
-            "admin.user.add_email",
-            "/admin/users/{user_id}/add_email/",
+            "admin.organization.list", "/admin/organizations/", domain=warehouse
+        ),
+        pretend.call(
+            "admin.organization.detail",
+            "/admin/organizations/{organization_id}/",
             domain=warehouse,
         ),
         pretend.call(
-            "admin.user.delete", "/admin/users/{user_id}/delete/", domain=warehouse
+            "admin.organization.rename",
+            "/admin/organizations/{organization_id}/rename/",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "admin.organization.add_role",
+            "/admin/organizations/{organization_id}/add_role/",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "admin.organization.update_role",
+            "/admin/organizations/{organization_id}/update_role/{role_id}/",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "admin.organization.delete_role",
+            "/admin/organizations/{organization_id}/delete_role/{role_id}/",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "admin.organization.add_manual_activation",
+            "/admin/organizations/{organization_id}/add_manual_activation/",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "admin.organization.update_manual_activation",
+            "/admin/organizations/{organization_id}/update_manual_activation/",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "admin.organization.delete_manual_activation",
+            "/admin/organizations/{organization_id}/delete_manual_activation/",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "admin.organization.set_upload_limit",
+            "/admin/organizations/{organization_id}/set_upload_limit/",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "admin.organization.set_total_size_limit",
+            "/admin/organizations/{organization_id}/set_total_size_limit/",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "admin.organization_application.list",
+            "/admin/organization_applications/",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "admin.organization_application.detail",
+            "/admin/organization_applications/{organization_application_id}/",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "admin.organization_application.approve",
+            "/admin/organization_applications/{organization_application_id}/approve/",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "admin.organization_application.requestmoreinfo",
+            (
+                "/admin/organization_applications/{organization_application_id}"
+                "/requestmoreinfo/"
+            ),
+            domain=warehouse,
+        ),
+        pretend.call(
+            "admin.organization_application.defer",
+            "/admin/organization_applications/{organization_application_id}/defer/",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "admin.organization_application.decline",
+            "/admin/organization_applications/{organization_application_id}/decline/",
+            domain=warehouse,
+        ),
+        pretend.call("admin.user.list", "/admin/users/", domain=warehouse),
+        pretend.call(
+            "admin.user.detail",
+            "/admin/users/{username}/",
+            domain=warehouse,
+            factory="warehouse.accounts.models:UserFactory",
+            traverse="/{username}",
+        ),
+        pretend.call(
+            "admin.user.submit_email",
+            "/admin/users/{username}/emails/",
+            domain=warehouse,
+            factory="warehouse.accounts.models:UserFactory",
+            traverse="/{username}",
+        ),
+        pretend.call(
+            "admin.user.add_email",
+            "/admin/users/{username}/add_email/",
+            domain=warehouse,
+            factory="warehouse.accounts.models:UserFactory",
+            traverse="/{username}",
+        ),
+        pretend.call(
+            "admin.user.email_domain_check",
+            "/admin/users/{username}/email_domain_check/",
+            domain=warehouse,
+            factory="warehouse.accounts.models:UserFactory",
+            traverse="/{username}",
+        ),
+        pretend.call(
+            "admin.user.delete_email",
+            "/admin/users/{username}/delete_email/",
+            domain=warehouse,
+            factory="warehouse.accounts.models:UserFactory",
+            traverse="/{username}",
+        ),
+        pretend.call(
+            "admin.user.delete",
+            "/admin/users/{username}/delete/",
+            domain=warehouse,
+            factory="warehouse.accounts.models:UserFactory",
+            traverse="/{username}",
+        ),
+        pretend.call(
+            "admin.user.freeze",
+            "/admin/users/{username}/freeze/",
+            domain=warehouse,
+            factory="warehouse.accounts.models:UserFactory",
+            traverse="/{username}",
         ),
         pretend.call(
             "admin.user.reset_password",
-            "/admin/users/{user_id}/reset_password/",
+            "/admin/users/{username}/reset_password/",
+            domain=warehouse,
+            factory="warehouse.accounts.models:UserFactory",
+            traverse="/{username}",
+        ),
+        pretend.call(
+            "admin.user.account_recovery.initiate",
+            "/admin/users/{username}/account_recovery/initiate/",
+            domain=warehouse,
+            factory="warehouse.accounts.models:UserFactory",
+            traverse="/{username}",
+        ),
+        pretend.call(
+            "admin.user.account_recovery.cancel",
+            "/admin/users/{username}/account_recovery/cancel/",
+            domain=warehouse,
+            factory="warehouse.accounts.models:UserFactory",
+            traverse="/{username}",
+        ),
+        pretend.call(
+            "admin.user.account_recovery.complete",
+            "/admin/users/{username}/account_recovery/complete/",
+            domain=warehouse,
+            factory="warehouse.accounts.models:UserFactory",
+            traverse="/{username}",
+        ),
+        pretend.call(
+            "admin.user.burn_recovery_codes",
+            "/admin/users/{username}/burn_recovery_codes/",
+            domain=warehouse,
+            factory="warehouse.accounts.models:UserFactory",
+            traverse="/{username}",
+        ),
+        pretend.call(
+            "admin.user.quarantine_projects",
+            "/admin/users/{username}/quarantine_projects/",
+            domain=warehouse,
+            factory="warehouse.accounts.models:UserFactory",
+            traverse="/{username}",
+        ),
+        pretend.call(
+            "admin.user.clear_quarantine_projects",
+            "/admin/users/{username}/clear_quarantine_projects/",
+            domain=warehouse,
+            factory="warehouse.accounts.models:UserFactory",
+            traverse="/{username}",
+        ),
+        pretend.call(
+            "admin.macaroon.decode_token", "/admin/token/decode", domain=warehouse
+        ),
+        pretend.call(
+            "admin.macaroon.detail", "/admin/macaroons/{macaroon_id}", domain=warehouse
+        ),
+        pretend.call(
+            "admin.macaroon.delete",
+            "/admin/macaroons/{macaroon_id}/delete",
+            domain=warehouse,
+        ),
+        pretend.call("admin.ip_address.list", "/admin/ip-addresses/", domain=warehouse),
+        pretend.call(
+            "admin.ip_address.detail",
+            "/admin/ip-addresses/{ip_address_id}",
             domain=warehouse,
         ),
         pretend.call("admin.project.list", "/admin/projects/", domain=warehouse),
@@ -63,6 +238,48 @@ def test_includeme():
             "/admin/projects/{project_name}/release/{version}",
             factory="warehouse.packaging.models:ProjectFactory",
             traverse="/{project_name}/{version}",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "admin.project.release.render",
+            "/admin/projects/{project_name}/release/{version}/render/",
+            factory="warehouse.packaging.models:ProjectFactory",
+            traverse="/{project_name}/{version}",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "admin.project.observations",
+            "/admin/projects/{project_name}/observations/",
+            factory="warehouse.packaging.models:ProjectFactory",
+            traverse="/{project_name}",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "admin.project.add_project_observation",
+            "/admin/projects/{project_name}/add_project_observation/",
+            factory="warehouse.packaging.models:ProjectFactory",
+            traverse="/{project_name}",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "admin.project.release.observations",
+            "/admin/projects/{project_name}/release/{version}/observations/",
+            factory="warehouse.packaging.models:ProjectFactory",
+            traverse="/{project_name}/{version}",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "admin.project.release.add_release_observation",
+            "/admin/projects/{project_name}/release/{version}/add_release_observation/",
+            factory="warehouse.packaging.models:ProjectFactory",
+            traverse="/{project_name}/{version}",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "admin.project.remove_from_quarantine",
+            "/admin/projects/{project_name}/remove_from_quarantine/",
+            factory="warehouse.packaging.models:ProjectFactory",
+            traverse="/{project_name}",
             domain=warehouse,
         ),
         pretend.call(
@@ -114,6 +331,20 @@ def test_includeme():
             traverse="/{project_name}",
             domain=warehouse,
         ),
+        pretend.call(
+            "admin.project.archive",
+            "/admin/projects/{project_name}/archive/",
+            factory="warehouse.packaging.models:ProjectFactory",
+            traverse="/{project_name}",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "admin.project.unarchive",
+            "/admin/projects/{project_name}/unarchive/",
+            factory="warehouse.packaging.models:ProjectFactory",
+            traverse="/{project_name}",
+            domain=warehouse,
+        ),
         pretend.call("admin.journals.list", "/admin/journals/", domain=warehouse),
         pretend.call(
             "admin.prohibited_project_names.list",
@@ -140,6 +371,95 @@ def test_includeme():
             "/admin/prohibited_project_names/release/",
             domain=warehouse,
         ),
+        pretend.call(
+            "admin.prohibited_user_names.list",
+            "/admin/prohibited_user_names/",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "admin.prohibited_user_names.bulk_add",
+            "/admin/prohibited_user_names/bulk/",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "admin.prohibited_email_domains.list",
+            "/admin/prohibited_email_domains/",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "admin.prohibited_email_domains.add",
+            "/admin/prohibited_email_domains/add/",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "admin.prohibited_email_domains.remove",
+            "/admin/prohibited_email_domains/remove/",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "admin.observations.list",
+            "/admin/observations/",
+            domain=warehouse,
+        ),
+        pretend.call("admin.quarantine.list", "/admin/quarantine/", domain=warehouse),
+        pretend.call(
+            "admin.malware_reports.list",
+            "/admin/malware_reports/",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "admin.malware_reports.project.list",
+            "/admin/projects/{project_name}/malware_reports/",
+            factory="warehouse.packaging.models:ProjectFactory",
+            traverse="/{project_name}",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "admin.malware_reports.project.verdict_not_malware",
+            "/admin/projects/{project_name}/malware_reports/not_malware/",
+            factory="warehouse.packaging.models:ProjectFactory",
+            traverse="/{project_name}",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "admin.malware_reports.project.verdict_quarantine",
+            "/admin/projects/{project_name}/malware_reports/quarantine/",
+            factory="warehouse.packaging.models:ProjectFactory",
+            traverse="/{project_name}",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "admin.malware_reports.project.verdict_remove_malware",
+            "/admin/projects/{project_name}/malware_reports/remove_malware/",
+            factory="warehouse.packaging.models:ProjectFactory",
+            traverse="/{project_name}",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "admin.malware_reports.detail",
+            "/admin/malware_reports/{observation_id}/",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "admin.malware_reports.detail.add_helpscout_conversation",
+            "/admin/malware_reports/{observation_id}/add_helpscout_conversation/",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "admin.malware_reports.detail.verdict_not_malware",
+            "/admin/malware_reports/{observation_id}/not_malware/",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "admin.malware_reports.detail.verdict_quarantine",
+            "/admin/malware_reports/{observation_id}/quarantine/",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "admin.malware_reports.detail.verdict_remove_malware",
+            "/admin/malware_reports/{observation_id}/remove_malware/",
+            domain=warehouse,
+        ),
         pretend.call("admin.emails.list", "/admin/emails/", domain=warehouse),
         pretend.call("admin.emails.mass", "/admin/emails/mass/", domain=warehouse),
         pretend.call(
@@ -147,29 +467,6 @@ def test_includeme():
         ),
         pretend.call("admin.flags", "/admin/flags/", domain=warehouse),
         pretend.call("admin.flags.edit", "/admin/flags/edit/", domain=warehouse),
-        pretend.call("admin.checks.list", "/admin/checks/", domain=warehouse),
-        pretend.call(
-            "admin.checks.detail", "/admin/checks/{check_name}", domain=warehouse
-        ),
-        pretend.call(
-            "admin.checks.change_state",
-            "/admin/checks/{check_name}/change_state",
-            domain=warehouse,
-        ),
-        pretend.call(
-            "admin.checks.run_evaluation",
-            "/admin/checks/{check_name}/run_evaluation",
-            domain=warehouse,
-        ),
-        pretend.call("admin.verdicts.list", "/admin/verdicts/", domain=warehouse),
-        pretend.call(
-            "admin.verdicts.detail", "/admin/verdicts/{verdict_id}", domain=warehouse
-        ),
-        pretend.call(
-            "admin.verdicts.review",
-            "/admin/verdicts/{verdict_id}/review",
-            domain=warehouse,
-        ),
         pretend.call(
             "admin.sponsor.list",
             "/admin/sponsors/",
@@ -213,6 +510,11 @@ def test_includeme():
         pretend.call(
             "admin.banner.edit",
             "/admin/banners/{banner_id}/",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "admin.helpscout",
+            "/admin/helpscout/app/",
             domain=warehouse,
         ),
     ]

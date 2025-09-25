@@ -1,16 +1,5 @@
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-# http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
 
-import pretend
 import pytest
 
 from warehouse import integrations
@@ -27,14 +16,14 @@ class TestCache:
     def test_get_no_cache(self):
         cache = integrations.PublicKeysCache(cache_time=10)
 
-        with pytest.raises(integrations.CacheMiss):
+        with pytest.raises(integrations.CacheMissError):
             cache.get(now=1)
 
     def test_get_old_cache(self):
         cache = integrations.PublicKeysCache(cache_time=10)
         cache.set(now=5, value="foo")
 
-        with pytest.raises(integrations.CacheMiss):
+        with pytest.raises(integrations.CacheMissError):
             cache.get(now=20)
 
     def test_get_valid(self):
@@ -45,8 +34,7 @@ class TestCache:
 
 
 class TestPayloadVerifier:
-    def test_unimplemented(self):
-        metrics = pretend.stub(increment=pretend.call_recorder(lambda str: None))
+    def test_unimplemented(self, metrics):
         cache = integrations.PublicKeysCache(cache_time=10)
         payload_verifier = integrations.PayloadVerifier(
             metrics=metrics, public_keys_cache=cache

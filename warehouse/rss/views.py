@@ -1,14 +1,4 @@
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-# http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
 
 from email.utils import getaddresses
 
@@ -17,7 +7,6 @@ from sqlalchemy.orm import joinedload
 
 from warehouse.cache.origin import origin_cache
 from warehouse.packaging.models import Project, Release
-from warehouse.xml import XML_CSP
 
 
 def _format_author(release):
@@ -41,14 +30,12 @@ def _format_author(release):
             return None
         author_emails.append(author_email)
 
-    if not author_emails:
-        return None
     return ", ".join(author_emails)
 
 
 @view_config(
     route_name="rss.updates",
-    renderer="rss/updates.xml",
+    renderer="warehouse:templates/rss/updates.xml",
     decorator=[
         origin_cache(
             1 * 24 * 60 * 60,  # 1 day
@@ -60,8 +47,6 @@ def _format_author(release):
 )
 def rss_updates(request):
     request.response.content_type = "text/xml"
-
-    request.find_service(name="csp").merge(XML_CSP)
 
     latest_releases = (
         request.db.query(Release)
@@ -77,7 +62,7 @@ def rss_updates(request):
 
 @view_config(
     route_name="rss.packages",
-    renderer="rss/packages.xml",
+    renderer="warehouse:templates/rss/packages.xml",
     decorator=[
         origin_cache(
             1 * 24 * 60 * 60,  # 1 day
@@ -90,12 +75,10 @@ def rss_updates(request):
 def rss_packages(request):
     request.response.content_type = "text/xml"
 
-    request.find_service(name="csp").merge(XML_CSP)
-
     newest_projects = (
         request.db.query(Project)
         .options(joinedload(Project.releases, innerjoin=True))
-        .order_by(Project.created.desc())
+        .order_by(Project.created.desc().nulls_last())
         .limit(40)
         .all()
     )
@@ -109,7 +92,7 @@ def rss_packages(request):
 @view_config(
     route_name="rss.project.releases",
     context=Project,
-    renderer="rss/project_releases.xml",
+    renderer="warehouse:templates/rss/project_releases.xml",
     decorator=[
         origin_cache(
             1 * 24 * 60 * 60, stale_if_error=5 * 24 * 60 * 60  # 1 day, 5 days stale
@@ -118,8 +101,6 @@ def rss_packages(request):
 )
 def rss_project_releases(project, request):
     request.response.content_type = "text/xml"
-
-    request.find_service(name="csp").merge(XML_CSP)
 
     latest_releases = (
         request.db.query(Release)

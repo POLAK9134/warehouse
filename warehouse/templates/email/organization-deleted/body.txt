@@ -1,0 +1,15 @@
+{# SPDX-License-Identifier: Apache-2.0 -#}
+
+{% extends "email/_base/body.txt" %}
+
+{% set site = request.registry.settings["site.name"] %}
+
+{% block content %}
+{% trans organization_name=organization_name, site=site %}The {{ site }} organization "{{ organization_name }}" has been deleted.{% endtrans %}
+
+{% trans email_address="admin@pypi.org", site=site %}If this was a mistake, you can email {{ email_address }} to communicate with the {{ site }} administrators.{% endtrans %}
+{% endblock %}
+
+{% block reason %}
+{% trans %}You are receiving this because you were an owner of this organization.{% endtrans %}
+{% endblock %}

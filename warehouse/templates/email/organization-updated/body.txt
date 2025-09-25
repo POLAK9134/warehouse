@@ -1,0 +1,47 @@
+{# SPDX-License-Identifier: Apache-2.0 -#}
+
+{% extends "email/_base/body.txt" %}
+
+{% set site = request.registry.settings["site.name"] %}
+
+{% block content %}
+{% trans organization_name=organization_name, site=site %}The {{ site }} organization "{{ organization_name }}" has been updated.{% endtrans %}
+{% if organization_display_name != previous_organization_display_name %}
+
+{% trans %}Old display name:{% endtrans %}
+{{ previous_organization_display_name }}
+
+{% trans %}New display name:{% endtrans %}
+{{ organization_display_name }}
+{% endif %}
+{% if organization_link_url != previous_organization_link_url %}
+
+{% trans %}Old URL:{% endtrans %}
+{{ previous_organization_link_url }}
+
+{% trans %}New URL:{% endtrans %}
+{{ organization_link_url }}
+{% endif %}
+{% if organization_description != previous_organization_description %}
+
+{% trans %}Old description:{% endtrans %}
+{{ previous_organization_description }}
+
+{% trans %}New description:{% endtrans %}
+{{ organization_description }}
+{% endif %}
+{% if organization_orgtype != previous_organization_orgtype %}
+
+{% trans %}Old organization type:{% endtrans %}
+{{ previous_organization_orgtype }}
+
+{% trans %}New organization type:{% endtrans %}
+{{ organization_orgtype }}
+{% endif %}
+
+{% trans email_address="admin@pypi.org", site=site %}If this was a mistake, you can email {{ email_address }} to communicate with the {{ site }} administrators.{% endtrans %}
+{% endblock %}
+
+{% block reason %}
+{% trans %}You are receiving this because you are an owner of this organization.{% endtrans %}
+{% endblock %}

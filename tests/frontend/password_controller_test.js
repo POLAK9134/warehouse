@@ -1,19 +1,8 @@
-/* Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- * http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
- */
+/* SPDX-License-Identifier: Apache-2.0 */
 
 /* global expect, beforeEach, describe, it */
 
-import { Application } from "stimulus";
+import { Application } from "@hotwired/stimulus";
 import PasswordController from "../../warehouse/static/js/warehouse/controllers/password_controller";
 
 describe("Password controller", () => {
@@ -21,10 +10,10 @@ describe("Password controller", () => {
     document.body.innerHTML = `
   <div data-controller="password">
     <label for="show-password">
-      <input data-action="change->password#togglePasswords" data-target="password.showPassword" type="checkbox">&nbsp;Show password
+      <input data-action="change->password#togglePasswords" data-password-target="showPassword" type="checkbox">&nbsp;Show password
     </label>
-    <input id="password" data-target="password.password" placeholder="Your password" type="password" />
-    <input id="confirm" data-target="password.password" placeholder="Confirm password" type="password" />
+    <input id="password" data-password-target="password" placeholder="Your password" type="password" />
+    <input id="confirm" data-password-target="password" placeholder="Confirm password" type="password" />
   </div>
     `;
 

@@ -1,19 +1,9 @@
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-# http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
 
 import pretend
 import pytest
 
-from pyramid.response import Response
+from pyramid.httpexceptions import HTTPOk
 from webob.acceptparse import AcceptEncodingNoHeader, AcceptEncodingValidHeader
 from webob.response import gzip_app_iter
 
@@ -48,7 +38,7 @@ class TestCompressor:
     )
     def test_sets_vary(self, vary, expected):
         request = pretend.stub(accept_encoding=AcceptEncodingNoHeader())
-        response = Response(body=b"foo")
+        response = HTTPOk(body=b"foo")
         response.vary = vary
 
         compressor(request, response)
@@ -60,7 +50,7 @@ class TestCompressor:
         compressed_body = b"".join(list(gzip_app_iter([decompressed_body])))
 
         request = pretend.stub(accept_encoding=AcceptEncodingValidHeader("gzip"))
-        response = Response(body=decompressed_body)
+        response = HTTPOk(body=decompressed_body)
         response.md5_etag()
 
         original_etag = response.etag
@@ -77,7 +67,7 @@ class TestCompressor:
         compressed_body = b"".join(list(gzip_app_iter([decompressed_body])))
 
         request = pretend.stub(accept_encoding=AcceptEncodingValidHeader("gzip"))
-        response = Response(app_iter=iter([decompressed_body]))
+        response = HTTPOk(app_iter=iter([decompressed_body]))
 
         compressor(request, response)
 
@@ -90,7 +80,7 @@ class TestCompressor:
         compressed_body = b"".join(list(gzip_app_iter([decompressed_body])))
 
         request = pretend.stub(accept_encoding=AcceptEncodingValidHeader("gzip"))
-        response = Response(app_iter=iter([decompressed_body]))
+        response = HTTPOk(app_iter=iter([decompressed_body]))
         response.etag = "foo"
 
         compressor(request, response)
@@ -105,7 +95,7 @@ class TestCompressor:
         compressed_body = b"".join(list(gzip_app_iter([decompressed_body])))
 
         request = pretend.stub(accept_encoding=AcceptEncodingValidHeader("gzip"))
-        response = Response(
+        response = HTTPOk(
             app_iter=iter([decompressed_body]), content_length=len(decompressed_body)
         )
 
@@ -117,7 +107,7 @@ class TestCompressor:
 
     def test_doesnt_compress_too_small(self):
         request = pretend.stub(accept_encoding=AcceptEncodingValidHeader("gzip"))
-        response = Response(body=b"foo")
+        response = HTTPOk(body=b"foo")
 
         compressor(request, response)
 

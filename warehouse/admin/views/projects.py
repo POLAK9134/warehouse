@@ -1,39 +1,44 @@
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-# http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
 
 import shlex
 
 from paginate_sqlalchemy import SqlalchemyOrmPage as SQLAlchemyORMPage
 from pyramid.httpexceptions import HTTPBadRequest, HTTPMovedPermanently, HTTPSeeOther
 from pyramid.view import view_config
-from sqlalchemy import or_
+from sqlalchemy import func, or_
+from sqlalchemy.exc import NoResultFound
 from sqlalchemy.orm import joinedload
-from sqlalchemy.orm.exc import NoResultFound
 
+from warehouse.accounts.interfaces import IUserService
 from warehouse.accounts.models import User
-from warehouse.forklift.legacy import MAX_FILESIZE, MAX_PROJECT_SIZE
+from warehouse.admin.forms import SetTotalSizeLimitForm, SetUploadLimitForm
+from warehouse.authnz import Permissions
+from warehouse.constants import (
+    MAX_FILESIZE,
+    MAX_PROJECT_SIZE,
+    ONE_GIB,
+    ONE_MIB,
+    UPLOAD_LIMIT_CAP,
+)
+from warehouse.events.tags import EventTag
+from warehouse.observations.models import OBSERVATION_KIND_MAP, ObservationKind
 from warehouse.packaging.models import JournalEntry, Project, Release, Role
+from warehouse.packaging.tasks import update_release_description
 from warehouse.search.tasks import reindex_project as _reindex_project
 from warehouse.utils.paginate import paginate_url_factory
-from warehouse.utils.project import confirm_project, remove_project
-
-ONE_MB = 1024 * 1024  # bytes
-ONE_GB = 1024 * 1024 * 1024  # bytes
+from warehouse.utils.project import (
+    archive_project,
+    clear_project_quarantine,
+    confirm_project,
+    remove_project,
+    unarchive_project,
+)
 
 
 @view_config(
     route_name="admin.project.list",
-    renderer="admin/projects/list.html",
-    permission="moderator",
+    renderer="warehouse.admin:templates/admin/projects/list.html",
+    permission=Permissions.AdminProjectsRead,
     request_method="GET",
     uses_session=True,
 )
@@ -46,15 +51,16 @@ def project_list(request):
         raise HTTPBadRequest("'page' must be an integer.") from None
 
     projects_query = request.db.query(Project).order_by(Project.normalized_name)
+    exact_match = None
 
     if q:
-        terms = shlex.split(q)
+        projects_query = projects_query.filter(
+            func.ultranormalize_name(Project.name) == func.ultranormalize_name(q)
+        )
 
-        filters = []
-        for term in terms:
-            filters.append(Project.name.ilike(term))
-
-        projects_query = projects_query.filter(or_(*filters))
+        exact_match = (
+            request.db.query(Project).filter(Project.normalized_name == q).one_or_none()
+        )
 
     projects = SQLAlchemyORMPage(
         projects_query,
@@ -63,13 +69,13 @@ def project_list(request):
         url_maker=paginate_url_factory(request),
     )
 
-    return {"projects": projects, "query": q}
+    return {"projects": projects, "query": q, "exact_match": exact_match}
 
 
 @view_config(
     route_name="admin.project.detail",
-    renderer="admin/projects/detail.html",
-    permission="moderator",
+    renderer="warehouse.admin:templates/admin/projects/detail.html",
+    permission=Permissions.AdminProjectsRead,
     request_method="GET",
     uses_session=True,
     require_csrf=True,
@@ -77,8 +83,8 @@ def project_list(request):
 )
 @view_config(
     route_name="admin.project.detail",
-    renderer="admin/projects/detail.html",
-    permission="admin",
+    renderer="warehouse.admin:templates/admin/projects/detail.html",
+    permission=Permissions.AdminProjectsWrite,
     request_method="POST",
     uses_session=True,
     require_csrf=True,
@@ -115,29 +121,126 @@ def project_detail(project, request):
         entry
         for entry in (
             request.db.query(JournalEntry)
-            .options(joinedload("submitted_by"))
+            .options(joinedload(JournalEntry.submitted_by))
             .filter(JournalEntry.name == project.name)
             .order_by(JournalEntry.submitted_date.desc(), JournalEntry.id.desc())
             .limit(30)
         )
     ]
+    observations = list(
+        request.db.query(project.Observation)
+        .options(joinedload(project.Observation.observer))
+        .filter(project.Observation.related == project)
+        .order_by(project.Observation.created.desc())
+        .limit(30)
+    )
 
     return {
         "project": project,
         "releases": releases,
         "maintainers": maintainers,
         "journal": journal,
-        "ONE_MB": ONE_MB,
+        "oidc_publishers": project.oidc_publishers,
+        "ONE_MIB": ONE_MIB,
         "MAX_FILESIZE": MAX_FILESIZE,
-        "ONE_GB": ONE_GB,
+        "ONE_GIB": ONE_GIB,
         "MAX_PROJECT_SIZE": MAX_PROJECT_SIZE,
+        "UPLOAD_LIMIT_CAP": UPLOAD_LIMIT_CAP,
+        "observation_kinds": ObservationKind,
+        "observations": observations,
     }
 
 
 @view_config(
+    route_name="admin.project.observations",
+    renderer="warehouse.admin:templates/admin/projects/project_observations_list.html",
+    permission=Permissions.AdminObservationsRead,
+    request_method="GET",
+    uses_session=True,
+)
+def project_observations_list(project, request):
+    try:
+        page_num = int(request.params.get("page", 1))
+    except ValueError:
+        raise HTTPBadRequest("'page' must be an integer.") from None
+
+    observations_query = (
+        request.db.query(project.Observation)
+        .options(joinedload(project.Observation.observer))
+        .filter(project.Observation.related == project)
+        .order_by(project.Observation.created.desc())
+    )
+
+    # TODO: When implementing DataTables, consider removing server-side pagination.
+    #  DataTables can handle up to about 50,000 rows.
+    observations = SQLAlchemyORMPage(
+        observations_query,
+        page=page_num,
+        items_per_page=25,
+        url_maker=paginate_url_factory(request),
+    )
+
+    return {"observations": observations, "project": project}
+
+
+@view_config(
+    route_name="admin.project.add_project_observation",
+    permission=Permissions.AdminObservationsWrite,
+    request_method="POST",
+    uses_session=True,
+    require_methods=False,
+)
+def add_project_observation(project, request):
+    kind = request.POST.get("kind")
+    if not kind:
+        request.session.flash("Provide a kind", queue="error")
+        raise HTTPSeeOther(
+            request.route_path(
+                "admin.project.detail", project_name=project.normalized_name
+            )
+        )
+
+    try:
+        kind = OBSERVATION_KIND_MAP[kind]
+    except KeyError as e:
+        request.session.flash("Invalid kind", queue="error")
+        raise HTTPSeeOther(
+            request.route_path(
+                "admin.project.detail", project_name=project.normalized_name
+            )
+        ) from e
+
+    summary = request.POST.get("summary")
+    if not summary:
+        request.session.flash("Provide a summary", queue="error")
+        raise HTTPSeeOther(
+            request.route_path(
+                "admin.project.detail", project_name=project.normalized_name
+            )
+        )
+
+    payload = {"origin": "admin"}
+
+    project.record_observation(
+        request=request,
+        kind=kind,
+        actor=request.user,
+        summary=summary,
+        payload=payload,
+    )
+
+    request.session.flash(
+        f"Added '{kind}' observation on '{project.name}'", queue="success"
+    )
+    return HTTPSeeOther(
+        request.route_path("admin.project.detail", project_name=project.normalized_name)
+    )
+
+
+@view_config(
     route_name="admin.project.releases",
-    renderer="admin/projects/releases_list.html",
-    permission="moderator",
+    renderer="warehouse.admin:templates/admin/projects/releases_list.html",
+    permission=Permissions.AdminProjectsRead,
     request_method="GET",
     uses_session=True,
 )
@@ -171,7 +274,8 @@ def releases_list(project, request):
                 if field.lower() == "version":
                     filters.append(Release.version.ilike(value))
 
-        releases_query = releases_query.filter(or_(*filters))
+        filters = filters or [True]
+        releases_query = releases_query.filter(or_(False, *filters))
 
     releases = SQLAlchemyORMPage(
         releases_query,
@@ -185,27 +289,136 @@ def releases_list(project, request):
 
 @view_config(
     route_name="admin.project.release",
-    renderer="admin/projects/release_detail.html",
-    permission="moderator",
+    renderer="warehouse.admin:templates/admin/projects/release_detail.html",
+    permission=Permissions.AdminProjectsRead,
     request_method="GET",
     uses_session=True,
 )
 def release_detail(release, request):
     journals = (
         request.db.query(JournalEntry)
-        .options(joinedload("submitted_by"))
+        .options(joinedload(JournalEntry.submitted_by))
         .filter(JournalEntry.name == release.project.name)
         .filter(JournalEntry.version == release.version)
         .order_by(JournalEntry.submitted_date.desc(), JournalEntry.id.desc())
         .all()
     )
-    return {"release": release, "journals": journals}
+
+    observations = list(
+        request.db.query(release.Observation)
+        .options(joinedload(release.Observation.observer))
+        .filter(release.Observation.related == release)
+        .order_by(release.Observation.created.desc())
+        .all()
+    )
+
+    return {
+        "release": release,
+        "journals": journals,
+        "observation_kinds": ObservationKind,
+        "observations": observations,
+    }
+
+
+@view_config(
+    route_name="admin.project.release.add_release_observation",
+    permission=Permissions.AdminObservationsWrite,
+    request_method="POST",
+    uses_session=True,
+    require_methods=False,
+)
+def add_release_observation(release, request):
+    kind = request.POST.get("kind")
+    if not kind:
+        request.session.flash("Provide a kind", queue="error")
+        raise HTTPSeeOther(
+            request.route_path(
+                "admin.project.release", project_name=release.project.normalized_name
+            )
+        )
+
+    try:
+        kind = OBSERVATION_KIND_MAP[kind]
+    except KeyError as e:
+        request.session.flash("Invalid kind", queue="error")
+        raise HTTPSeeOther(
+            request.route_path(
+                "admin.project.release", project_name=release.project.normalized_name
+            )
+        ) from e
+
+    summary = request.POST.get("summary")
+    if not summary:
+        request.session.flash("Provide a summary", queue="error")
+        raise HTTPSeeOther(
+            request.route_path(
+                "admin.project.release", project_name=release.project.normalized_name
+            )
+        )
+
+    payload = {"origin": "admin"}
+
+    release.record_observation(
+        request=request,
+        kind=kind,
+        actor=request.user,
+        summary=summary,
+        payload=payload,
+    )
+
+    request.session.flash(
+        f"Added '{kind}' observation on '{release.project.name} {release.version}'",
+        queue="success",
+    )
+    return HTTPSeeOther(
+        request.route_path(
+            "admin.project.release",
+            project_name=release.project.normalized_name,
+            version=release.version,
+        )
+    )
+
+
+@view_config(
+    route_name="admin.project.remove_from_quarantine",
+    permission=Permissions.AdminProjectsWrite,
+    request_method="POST",
+    uses_session=True,
+    require_methods=False,
+)
+def remove_from_quarantine(project, request):
+    clear_project_quarantine(project, request)
+
+    return HTTPSeeOther(
+        request.route_path("admin.project.detail", project_name=project.normalized_name)
+    )
+
+
+@view_config(
+    route_name="admin.project.release.render",
+    permission=Permissions.AdminProjectsRead,
+    request_method="GET",
+    uses_session=True,
+    require_methods=False,
+)
+def release_render(release, request):
+    request.task(update_release_description).delay(release.id)
+    request.session.flash(
+        f"Task sent to re-render description for {release!r}", queue="success"
+    )
+    return HTTPSeeOther(
+        request.route_path(
+            "admin.project.release",
+            project_name=release.project.normalized_name,
+            version=release.version,
+        )
+    )
 
 
 @view_config(
     route_name="admin.project.journals",
-    renderer="admin/projects/journals_list.html",
-    permission="moderator",
+    renderer="warehouse.admin:templates/admin/projects/journals_list.html",
+    permission=Permissions.AdminProjectsRead,
     request_method="GET",
     uses_session=True,
 )
@@ -225,7 +438,7 @@ def journals_list(project, request):
 
     journals_query = (
         request.db.query(JournalEntry)
-        .options(joinedload("submitted_by"))
+        .options(joinedload(JournalEntry.submitted_by))
         .filter(JournalEntry.name == project.name)
         .order_by(JournalEntry.submitted_date.desc(), JournalEntry.id.desc())
     )
@@ -240,7 +453,8 @@ def journals_list(project, request):
                 if field.lower() == "version":
                     filters.append(JournalEntry.version.ilike(value))
 
-        journals_query = journals_query.filter(or_(*filters))
+        filters = filters or [True]
+        journals_query = journals_query.filter(or_(False, *filters))
 
     journals = SQLAlchemyORMPage(
         journals_query,
@@ -254,38 +468,25 @@ def journals_list(project, request):
 
 @view_config(
     route_name="admin.project.set_upload_limit",
-    permission="moderator",
+    permission=Permissions.AdminProjectsSetLimit,
     request_method="POST",
     uses_session=True,
     require_methods=False,
 )
 def set_upload_limit(project, request):
-    upload_limit = request.POST.get("upload_limit", "")
+    form = SetUploadLimitForm(request.POST)
 
-    # Update the project's upload limit.
-    # If the upload limit is an empty string or otherwise falsy, just set the
-    # limit to None, indicating the default limit.
-    if not upload_limit:
-        upload_limit = None
-    else:
-        try:
-            upload_limit = int(upload_limit)
-        except ValueError:
-            raise HTTPBadRequest(
-                f"Invalid value for upload limit: {upload_limit}, "
-                f"must be integer or empty string."
+    if not form.validate():
+        for field, errors in form.errors.items():
+            for error in errors:
+                request.session.flash(f"{field}: {error}", queue="error")
+        return HTTPSeeOther(
+            request.route_path(
+                "admin.project.detail", project_name=project.normalized_name
             )
+        )
 
-        # The form is in MB, but the database field is in bytes.
-        upload_limit *= ONE_MB
-
-        if upload_limit < MAX_FILESIZE:
-            raise HTTPBadRequest(
-                f"Upload limit can not be less than the default limit of "
-                f"{MAX_FILESIZE / ONE_MB}MB."
-            )
-
-    project.upload_limit = upload_limit
+    project.upload_limit = form.upload_limit.data
 
     request.session.flash(f"Set the upload limit on {project.name!r}", queue="success")
 
@@ -296,35 +497,25 @@ def set_upload_limit(project, request):
 
 @view_config(
     route_name="admin.project.set_total_size_limit",
-    permission="moderator",
+    permission=Permissions.AdminProjectsSetLimit,
     request_method="POST",
     uses_session=True,
     require_methods=False,
 )
 def set_total_size_limit(project, request):
-    total_size_limit = request.POST.get("total_size_limit", "")
+    form = SetTotalSizeLimitForm(request.POST)
 
-    if not total_size_limit:
-        total_size_limit = None
-    else:
-        try:
-            total_size_limit = int(total_size_limit)
-        except ValueError:
-            raise HTTPBadRequest(
-                f"Invalid value for total size limit: {total_size_limit}, "
-                f"must be integer or empty string."
+    if not form.validate():
+        for field, errors in form.errors.items():
+            for error in errors:
+                request.session.flash(f"{field}: {error}", queue="error")
+        return HTTPSeeOther(
+            request.route_path(
+                "admin.project.detail", project_name=project.normalized_name
             )
+        )
 
-        # The form is in GB, but the database field is in bytes.
-        total_size_limit *= ONE_GB
-
-        if total_size_limit < MAX_PROJECT_SIZE:
-            raise HTTPBadRequest(
-                f"Total project size can not be less than the default limit of "
-                f"{MAX_PROJECT_SIZE / ONE_GB}GB."
-            )
-
-    project.total_size_limit = total_size_limit
+    project.total_size_limit = form.total_size_limit.data
 
     request.session.flash(
         f"Set the total size limit on {project.name!r}", queue="success"
@@ -337,7 +528,7 @@ def set_total_size_limit(project, request):
 
 @view_config(
     route_name="admin.project.add_role",
-    permission="moderator",
+    permission=Permissions.AdminRoleAdd,
     request_method="POST",
     uses_session=True,
     require_methods=False,
@@ -392,11 +583,31 @@ def add_role(project, request):
             name=project.name,
             action=f"add {role_name} {user.username}",
             submitted_by=request.user,
-            submitted_from=request.remote_addr,
         )
     )
 
     request.db.add(Role(role_name=role_name, user=user, project=project))
+
+    user_service = request.find_service(IUserService, context=None)
+
+    project.record_event(
+        tag=EventTag.Project.RoleAdd,
+        request=request,
+        additional={
+            "submitted_by": user_service.get_admin_user().username,
+            "role_name": role_name,
+            "target_user": user.username,
+        },
+    )
+    user.record_event(
+        tag=EventTag.Account.RoleAdd,
+        request=request,
+        additional={
+            "submitted_by": user_service.get_admin_user().username,
+            "project_name": project.name,
+            "role_name": role_name,
+        },
+    )
 
     request.session.flash(
         f"Added '{user.username}' as '{role_name}' on '{project.name}'", queue="success"
@@ -408,7 +619,7 @@ def add_role(project, request):
 
 @view_config(
     route_name="admin.project.delete_role",
-    permission="moderator",
+    permission=Permissions.AdminRoleDelete,
     request_method="POST",
     uses_session=True,
     require_methods=False,
@@ -417,7 +628,7 @@ def delete_role(project, request):
     confirm = request.POST.get("username")
     role_id = request.matchdict.get("role_id")
 
-    role = request.db.query(Role).get(role_id)
+    role = request.db.get(Role, role_id)
     if not role:
         request.session.flash("This role no longer exists", queue="error")
         raise HTTPSeeOther(
@@ -443,8 +654,19 @@ def delete_role(project, request):
             name=project.name,
             action=f"remove {role.role_name} {role.user.username}",
             submitted_by=request.user,
-            submitted_from=request.remote_addr,
         )
+    )
+
+    user_service = request.find_service(IUserService, context=None)
+
+    project.record_event(
+        tag=EventTag.Project.RoleRemove,
+        request=request,
+        additional={
+            "submitted_by": user_service.get_admin_user().username,
+            "role_name": role.role_name,
+            "target_user": role.user.username,
+        },
     )
 
     request.db.delete(role)
@@ -456,7 +678,7 @@ def delete_role(project, request):
 
 @view_config(
     route_name="admin.project.delete",
-    permission="admin",
+    permission=Permissions.AdminProjectsDelete,
     request_method="POST",
     uses_session=True,
     require_methods=False,
@@ -470,7 +692,7 @@ def delete_project(project, request):
 
 @view_config(
     route_name="admin.project.reindex",
-    permission="moderator",
+    permission=Permissions.AdminProjectsWrite,
     request_method="GET",
     uses_session=True,
     require_methods=False,
@@ -482,4 +704,38 @@ def reindex_project(project, request):
     )
     return HTTPSeeOther(
         request.route_path("admin.project.detail", project_name=project.normalized_name)
+    )
+
+
+@view_config(
+    route_name="admin.project.archive",
+    permission=Permissions.AdminProjectsWrite,
+    context=Project,
+    uses_session=True,
+    require_methods=["POST"],
+)
+def archive_project_view(project, request) -> HTTPSeeOther:
+    """
+    Archive a Project. Reversible action.
+    """
+    archive_project(project, request)
+    return HTTPSeeOther(
+        request.route_path("admin.project.detail", project_name=project.name)
+    )
+
+
+@view_config(
+    route_name="admin.project.unarchive",
+    permission=Permissions.AdminProjectsWrite,
+    context=Project,
+    uses_session=True,
+    require_methods=["POST"],
+)
+def unarchive_project_view(project, request) -> HTTPSeeOther:
+    """
+    Unarchive a Project. Reversible action.
+    """
+    unarchive_project(project, request)
+    return HTTPSeeOther(
+        request.route_path("admin.project.detail", project_name=project.name)
     )

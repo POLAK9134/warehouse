@@ -1,28 +1,20 @@
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-# http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
 
 import os
 
-import celery
-import elasticsearch
+import celery.exceptions
+import opensearchpy
 import packaging.version
 import pretend
 import pytest
 import redis
+import redis.lock
 
-from first import first
+from more_itertools import first_true
 
 import warehouse.search.tasks
 
+from warehouse.packaging.models import LifecycleStatus
 from warehouse.search.tasks import (
     SearchLock,
     _project_docs,
@@ -35,10 +27,10 @@ from ...common.db.packaging import FileFactory, ProjectFactory, ReleaseFactory
 
 
 def test_project_docs(db_session):
-    projects = [ProjectFactory.create() for _ in range(2)]
+    projects = ProjectFactory.create_batch(2)
     releases = {
         p: sorted(
-            [ReleaseFactory.create(project=p) for _ in range(3)],
+            ReleaseFactory.create_batch(3, project=p),
             key=lambda r: packaging.version.parse(r.version),
             reverse=True,
         )
@@ -50,35 +42,46 @@ def test_project_docs(db_session):
             r.files = [
                 FileFactory.create(
                     release=r,
-                    filename="{}-{}.tar.gz".format(p.name, r.version),
+                    filename=f"{p.name}-{r.version}.tar.gz",
                     python_version="source",
                 )
             ]
 
+    # Create an Archived project which should not be included
+    archived_project = ProjectFactory.create(
+        lifecycle_status=LifecycleStatus.ArchivedNoindex
+    )
+    archived_releases = ReleaseFactory.create_batch(3, project=archived_project)
+    for r in archived_releases:
+        r.files = [
+            FileFactory.create(
+                release=r,
+                filename=f"{p.name}-{r.version}.tar.gz",
+                python_version="source",
+            )
+        ]
+
     assert list(_project_docs(db_session)) == [
         {
             "_id": p.normalized_name,
-            "_type": "doc",
             "_source": {
                 "created": p.created,
                 "name": p.name,
                 "normalized_name": p.normalized_name,
-                "version": [r.version for r in prs],
-                "latest_version": first(prs, key=lambda r: not r.is_prerelease).version,
-                "description": first(
-                    prs, key=lambda r: not r.is_prerelease
+                "description": first_true(
+                    prs, pred=lambda r: not r.is_prerelease
                 ).description.raw,
             },
         }
-        for p, prs in sorted(releases.items(), key=lambda x: x[0].id)
+        for p, prs in sorted(releases.items(), key=lambda x: x[0].normalized_name)
     ]
 
 
 def test_single_project_doc(db_session):
-    projects = [ProjectFactory.create() for _ in range(2)]
+    projects = ProjectFactory.create_batch(2)
     releases = {
         p: sorted(
-            [ReleaseFactory.create(project=p) for _ in range(3)],
+            ReleaseFactory.create_batch(3, project=p),
             key=lambda r: packaging.version.parse(r.version),
             reverse=True,
         )
@@ -90,7 +93,7 @@ def test_single_project_doc(db_session):
             r.files = [
                 FileFactory.create(
                     release=r,
-                    filename="{}-{}.tar.gz".format(p.name, r.version),
+                    filename=f"{p.name}-{r.version}.tar.gz",
                     python_version="source",
                 )
             ]
@@ -98,15 +101,12 @@ def test_single_project_doc(db_session):
     assert list(_project_docs(db_session, project_name=projects[1].name)) == [
         {
             "_id": p.normalized_name,
-            "_type": "doc",
             "_source": {
                 "created": p.created,
                 "name": p.name,
                 "normalized_name": p.normalized_name,
-                "version": [r.version for r in prs],
-                "latest_version": first(prs, key=lambda r: not r.is_prerelease).version,
-                "description": first(
-                    prs, key=lambda r: not r.is_prerelease
+                "description": first_true(
+                    prs, pred=lambda r: not r.is_prerelease
                 ).description.raw,
             },
         }
@@ -116,10 +116,10 @@ def test_single_project_doc(db_session):
 
 
 def test_project_docs_empty(db_session):
-    projects = [ProjectFactory.create() for _ in range(2)]
+    projects = ProjectFactory.create_batch(2)
     releases = {
         p: sorted(
-            [ReleaseFactory.create(project=p) for _ in range(3)],
+            ReleaseFactory.create_batch(3, project=p),
             key=lambda r: packaging.version.parse(r.version),
             reverse=True,
         )
@@ -131,7 +131,7 @@ def test_project_docs_empty(db_session):
         r.files = [
             FileFactory.create(
                 release=r,
-                filename="{}-{}.tar.gz".format(project_with_files.name, r.version),
+                filename=f"{project_with_files.name}-{r.version}.tar.gz",
                 python_version="source",
             )
         ]
@@ -139,15 +139,12 @@ def test_project_docs_empty(db_session):
     assert list(_project_docs(db_session)) == [
         {
             "_id": p.normalized_name,
-            "_type": "doc",
             "_source": {
                 "created": p.created,
                 "name": p.name,
                 "normalized_name": p.normalized_name,
-                "version": [r.version for r in prs],
-                "latest_version": first(prs, key=lambda r: not r.is_prerelease).version,
-                "description": first(
-                    prs, key=lambda r: not r.is_prerelease
+                "description": first_true(
+                    prs, pred=lambda r: not r.is_prerelease
                 ).description.raw,
             },
         }
@@ -176,10 +173,8 @@ class FakeESIndices:
 
     def remove_alias(self, name, alias):
         self.aliases[name] = [n for n in self.aliases[name] if n != alias]
-        if not self.aliases[name]:
-            del self.aliases[name]
 
-    def update_aliases(self, body):
+    def update_aliases(self, *, body):
         for items in body["actions"]:
             for action, values in items.items():
                 if action == "add":
@@ -187,7 +182,7 @@ class FakeESIndices:
                 elif action == "remove":
                     self.remove_alias(values["alias"], values["index"])
                 else:
-                    raise ValueError("Unknown action: {!r}.".format(action))
+                    pytest.fail(f"Unknown action: {action!r}.")
 
 
 class FakeESClient:
@@ -199,28 +194,19 @@ class NotLock:
     def __init__(*a, **kw):
         pass
 
-    def acquire(self):
-        return True
+    def __enter__(self):
+        return self
 
-    def release(self):
-        return True
+    def __exit__(self, exc_type, exc_value, traceback):
+        pass
 
 
 class TestSearchLock:
-    def test_success(self):
-        lock_stub = pretend.stub(acquire=pretend.call_recorder(lambda: True))
-        r = pretend.stub(lock=lambda *a, **kw: lock_stub)
-        test_lock = SearchLock(r)
-        test_lock.__enter__()
-        assert lock_stub.acquire.calls == [pretend.call()]
+    def test_is_subclass_of_redis_lock(self, mockredis):
+        search_lock = SearchLock(redis_client=mockredis)
 
-    def test_failure(self):
-        lock_stub = pretend.stub(acquire=pretend.call_recorder(lambda: False))
-        r = pretend.stub(lock=lambda *a, **kw: lock_stub)
-        test_lock = SearchLock(r)
-        with pytest.raises(redis.exceptions.LockError):
-            test_lock.__enter__()
-        assert lock_stub.acquire.calls == [pretend.call()]
+        assert isinstance(search_lock, redis.lock.Lock)
+        assert search_lock.name == "search-index"
 
 
 class TestReindex:
@@ -235,35 +221,35 @@ class TestReindex:
         task = pretend.stub()
         es_client = FakeESClient()
 
-        db_request.registry.update({"elasticsearch.index": "warehouse"})
+        db_request.registry.update({"opensearch.index": "warehouse"})
         db_request.registry.settings = {
-            "elasticsearch.url": "http://some.url",
+            "opensearch.url": "http://some.url",
             "celery.scheduler_url": "redis://redis:6379/0",
         }
         monkeypatch.setattr(
-            warehouse.search.tasks.elasticsearch,
-            "Elasticsearch",
+            warehouse.search.tasks.opensearchpy,
+            "OpenSearch",
             lambda *a, **kw: es_client,
         )
 
-        class TestException(Exception):
+        class TestError(Exception):
             pass
 
-        def parallel_bulk(client, iterable, index=None):
+        def parallel_bulk(
+            client, iterable, index=None, chunk_size=None, max_chunk_bytes=None
+        ):
             assert client is es_client
             assert iterable is docs
             assert index == "warehouse-cbcbcbcbcb"
-            raise TestException
+            raise TestError
 
-        monkeypatch.setattr(
-            redis.StrictRedis, "from_url", lambda *a, **kw: pretend.stub(lock=NotLock)
-        )
+        monkeypatch.setattr(warehouse.search.tasks, "SearchLock", NotLock)
 
         monkeypatch.setattr(warehouse.search.tasks, "parallel_bulk", parallel_bulk)
 
         monkeypatch.setattr(os, "urandom", lambda n: b"\xcb" * n)
 
-        with pytest.raises(TestException):
+        with pytest.raises(TestError):
             reindex(task, db_request)
 
         assert es_client.indices.delete.calls == [
@@ -278,12 +264,8 @@ class TestReindex:
 
         db_request.registry.settings = {"celery.scheduler_url": "redis://redis:6379/0"}
 
-        le = redis.exceptions.LockError()
-        monkeypatch.setattr(
-            redis.StrictRedis,
-            "from_url",
-            lambda *a, **kw: pretend.stub(lock=pretend.raiser(le)),
-        )
+        le = redis.exceptions.LockError("Failed to acquire lock")
+        monkeypatch.setattr(SearchLock, "acquire", pretend.raiser(le))
 
         with pytest.raises(celery.exceptions.Retry):
             reindex(task, db_request)
@@ -291,7 +273,6 @@ class TestReindex:
         assert task.retry.calls == [pretend.call(countdown=60, exc=le)]
 
     def test_successfully_indexes_and_adds_new(self, db_request, monkeypatch):
-
         docs = pretend.stub()
 
         def project_docs(db):
@@ -303,22 +284,22 @@ class TestReindex:
         es_client = FakeESClient()
 
         db_request.registry.update(
-            {"elasticsearch.index": "warehouse", "elasticsearch.shards": 42}
+            {"opensearch.index": "warehouse", "opensearch.shards": 42}
         )
         db_request.registry.settings = {
-            "elasticsearch.url": "http://some.url",
+            "opensearch.url": "http://some.url",
             "celery.scheduler_url": "redis://redis:6379/0",
         }
         monkeypatch.setattr(
-            warehouse.search.tasks.elasticsearch,
-            "Elasticsearch",
+            warehouse.search.tasks.opensearchpy,
+            "OpenSearch",
             lambda *a, **kw: es_client,
         )
-        monkeypatch.setattr(
-            redis.StrictRedis, "from_url", lambda *a, **kw: pretend.stub(lock=NotLock)
-        )
+        monkeypatch.setattr(warehouse.search.tasks, "SearchLock", NotLock)
 
-        parallel_bulk = pretend.call_recorder(lambda client, iterable, index: [None])
+        parallel_bulk = pretend.call_recorder(
+            lambda client, iterable, index, chunk_size, max_chunk_bytes: [None]
+        )
         monkeypatch.setattr(warehouse.search.tasks, "parallel_bulk", parallel_bulk)
 
         monkeypatch.setattr(os, "urandom", lambda n: b"\xcb" * n)
@@ -326,7 +307,13 @@ class TestReindex:
         reindex(task, db_request)
 
         assert parallel_bulk.calls == [
-            pretend.call(es_client, docs, index="warehouse-cbcbcbcbcb")
+            pretend.call(
+                es_client,
+                docs,
+                index="warehouse-cbcbcbcbcb",
+                chunk_size=100,
+                max_chunk_bytes=10485760,
+            )
         ]
         assert es_client.indices.create.calls == [
             pretend.call(
@@ -366,25 +353,25 @@ class TestReindex:
 
         db_request.registry.update(
             {
-                "elasticsearch.index": "warehouse",
-                "elasticsearch.shards": 42,
+                "opensearch.index": "warehouse",
+                "opensearch.shards": 42,
                 "sqlalchemy.engine": db_engine,
             }
         )
         db_request.registry.settings = {
-            "elasticsearch.url": "http://some.url",
+            "opensearch.url": "http://some.url",
             "celery.scheduler_url": "redis://redis:6379/0",
         }
         monkeypatch.setattr(
-            warehouse.search.tasks.elasticsearch,
-            "Elasticsearch",
+            warehouse.search.tasks.opensearchpy,
+            "OpenSearch",
             lambda *a, **kw: es_client,
         )
-        monkeypatch.setattr(
-            redis.StrictRedis, "from_url", lambda *a, **kw: pretend.stub(lock=NotLock)
-        )
+        monkeypatch.setattr(warehouse.search.tasks, "SearchLock", NotLock)
 
-        parallel_bulk = pretend.call_recorder(lambda client, iterable, index: [None])
+        parallel_bulk = pretend.call_recorder(
+            lambda client, iterable, index, chunk_size, max_chunk_bytes: [None]
+        )
         monkeypatch.setattr(warehouse.search.tasks, "parallel_bulk", parallel_bulk)
 
         monkeypatch.setattr(os, "urandom", lambda n: b"\xcb" * n)
@@ -392,7 +379,13 @@ class TestReindex:
         reindex(task, db_request)
 
         assert parallel_bulk.calls == [
-            pretend.call(es_client, docs, index="warehouse-cbcbcbcbcb")
+            pretend.call(
+                es_client,
+                docs,
+                index="warehouse-cbcbcbcbcb",
+                chunk_size=100,
+                max_chunk_bytes=10485760,
+            )
         ]
         assert es_client.indices.create.calls == [
             pretend.call(
@@ -407,7 +400,9 @@ class TestReindex:
                 index="warehouse-cbcbcbcbcb",
             )
         ]
-        assert es_client.indices.delete.calls == [pretend.call("warehouse-aaaaaaaaaa")]
+        assert es_client.indices.delete.calls == [
+            pretend.call(index="warehouse-aaaaaaaaaa")
+        ]
         assert es_client.indices.aliases == {"warehouse": ["warehouse-cbcbcbcbcb"]}
         assert es_client.indices.put_settings.calls == [
             pretend.call(
@@ -431,25 +426,25 @@ class TestReindex:
         es_client_init = pretend.call_recorder(lambda *a, **kw: es_client)
 
         db_request.registry.update(
-            {"elasticsearch.index": "warehouse", "elasticsearch.shards": 42}
+            {"opensearch.index": "warehouse", "opensearch.shards": 42}
         )
         db_request.registry.settings = {
             "aws.key_id": "AAAAAAAAAAAAAAAAAA",
             "aws.secret_key": "deadbeefdeadbeefdeadbeef",
-            "elasticsearch.url": "https://some.url?aws_auth=1&region=us-east-2",
+            "opensearch.url": "https://some.url?aws_auth=1&region=us-east-2",
             "celery.scheduler_url": "redis://redis:6379/0",
         }
         monkeypatch.setattr(
             warehouse.search.tasks.requests_aws4auth, "AWS4Auth", aws4auth
         )
         monkeypatch.setattr(
-            warehouse.search.tasks.elasticsearch, "Elasticsearch", es_client_init
+            warehouse.search.tasks.opensearchpy, "OpenSearch", es_client_init
         )
-        monkeypatch.setattr(
-            redis.StrictRedis, "from_url", lambda *a, **kw: pretend.stub(lock=NotLock)
-        )
+        monkeypatch.setattr(warehouse.search.tasks, "SearchLock", NotLock)
 
-        parallel_bulk = pretend.call_recorder(lambda client, iterable, index: [None])
+        parallel_bulk = pretend.call_recorder(
+            lambda client, iterable, index, chunk_size, max_chunk_bytes: [None]
+        )
         monkeypatch.setattr(warehouse.search.tasks, "parallel_bulk", parallel_bulk)
 
         monkeypatch.setattr(os, "urandom", lambda n: b"\xcb" * n)
@@ -462,7 +457,7 @@ class TestReindex:
         assert es_client_init.calls[0].kwargs["retry_on_timeout"] is True
         assert (
             es_client_init.calls[0].kwargs["connection_class"]
-            == elasticsearch.connection.http_requests.RequestsHttpConnection
+            == opensearchpy.connection.http_requests.RequestsHttpConnection
         )
         assert es_client_init.calls[0].kwargs["http_auth"] == aws4auth_stub
         assert aws4auth.calls == [
@@ -472,7 +467,13 @@ class TestReindex:
         ]
 
         assert parallel_bulk.calls == [
-            pretend.call(es_client, docs, index="warehouse-cbcbcbcbcb")
+            pretend.call(
+                es_client,
+                docs,
+                index="warehouse-cbcbcbcbcb",
+                chunk_size=100,
+                max_chunk_bytes=10485760,
+            )
         ]
         assert es_client.indices.create.calls == [
             pretend.call(
@@ -502,6 +503,8 @@ class TestPartialReindex:
         docs = pretend.stub()
         task = pretend.stub()
 
+        db_request.registry.settings = {"celery.scheduler_url": "redis://redis:6379/0"}
+
         def project_docs(db, project_name=None):
             return docs
 
@@ -510,23 +513,21 @@ class TestPartialReindex:
         es_client = FakeESClient()
 
         db_request.registry.update(
-            {"elasticsearch.client": es_client, "elasticsearch.index": "warehouse"}
+            {"opensearch.client": es_client, "opensearch.index": "warehouse"}
         )
 
-        class TestException(Exception):
+        class TestError(Exception):
             pass
 
         def parallel_bulk(client, iterable, index=None):
             assert client is es_client
             assert iterable is docs
-            raise TestException
+            raise TestError
 
         monkeypatch.setattr(warehouse.search.tasks, "parallel_bulk", parallel_bulk)
-        monkeypatch.setattr(
-            redis.StrictRedis, "from_url", lambda *a, **kw: pretend.stub(lock=NotLock)
-        )
+        monkeypatch.setattr(warehouse.search.tasks, "SearchLock", NotLock)
 
-        with pytest.raises(TestException):
+        with pytest.raises(TestError):
             reindex_project(task, db_request, "foo")
 
         assert es_client.indices.put_settings.calls == []
@@ -534,42 +535,40 @@ class TestPartialReindex:
     def test_unindex_fails_when_raising(self, db_request, monkeypatch):
         task = pretend.stub()
 
-        class TestException(Exception):
+        db_request.registry.settings = {"celery.scheduler_url": "redis://redis:6379/0"}
+
+        class TestError(Exception):
             pass
 
         es_client = FakeESClient()
-        es_client.delete = pretend.raiser(TestException)
-        monkeypatch.setattr(
-            redis.StrictRedis, "from_url", lambda *a, **kw: pretend.stub(lock=NotLock)
-        )
+        es_client.delete = pretend.raiser(TestError)
+        monkeypatch.setattr(warehouse.search.tasks, "SearchLock", NotLock)
 
         db_request.registry.update(
-            {"elasticsearch.client": es_client, "elasticsearch.index": "warehouse"}
+            {"opensearch.client": es_client, "opensearch.index": "warehouse"}
         )
 
-        with pytest.raises(TestException):
+        with pytest.raises(TestError):
             unindex_project(task, db_request, "foo")
 
     def test_unindex_accepts_defeat(self, db_request, monkeypatch):
         task = pretend.stub()
 
+        db_request.registry.settings = {"celery.scheduler_url": "redis://redis:6379/0"}
+
         es_client = FakeESClient()
         es_client.delete = pretend.call_recorder(
-            pretend.raiser(elasticsearch.exceptions.NotFoundError)
+            pretend.raiser(opensearchpy.exceptions.NotFoundError)
         )
-        monkeypatch.setattr(
-            redis.StrictRedis, "from_url", lambda *a, **kw: pretend.stub(lock=NotLock)
-        )
+        monkeypatch.setattr(warehouse.search.tasks, "SearchLock", NotLock)
 
         db_request.registry.update(
-            {"elasticsearch.client": es_client, "elasticsearch.index": "warehouse"}
+            {"opensearch.client": es_client, "opensearch.index": "warehouse"}
         )
 
         unindex_project(task, db_request, "foo")
 
-        assert es_client.delete.calls == [
-            pretend.call(index="warehouse", doc_type="doc", id="foo")
-        ]
+        assert es_client.delete.calls == [pretend.call(index="warehouse", id="foo")]
 
     def test_unindex_retry_on_lock(self, db_request, monkeypatch):
         task = pretend.stub(
@@ -578,12 +577,8 @@ class TestPartialReindex:
 
         db_request.registry.settings = {"celery.scheduler_url": "redis://redis:6379/0"}
 
-        le = redis.exceptions.LockError()
-        monkeypatch.setattr(
-            redis.StrictRedis,
-            "from_url",
-            lambda *a, **kw: pretend.stub(lock=pretend.raiser(le)),
-        )
+        le = redis.exceptions.LockError("Failed to acquire lock")
+        monkeypatch.setattr(SearchLock, "acquire", pretend.raiser(le))
 
         with pytest.raises(celery.exceptions.Retry):
             unindex_project(task, db_request, "foo")
@@ -597,12 +592,8 @@ class TestPartialReindex:
 
         db_request.registry.settings = {"celery.scheduler_url": "redis://redis:6379/0"}
 
-        le = redis.exceptions.LockError()
-        monkeypatch.setattr(
-            redis.StrictRedis,
-            "from_url",
-            lambda *a, **kw: pretend.stub(lock=pretend.raiser(le)),
-        )
+        le = redis.exceptions.LockError("Failed to acquire lock")
+        monkeypatch.setattr(SearchLock, "acquire", pretend.raiser(le))
 
         with pytest.raises(celery.exceptions.Retry):
             reindex_project(task, db_request, "foo")
@@ -612,6 +603,8 @@ class TestPartialReindex:
     def test_successfully_indexes(self, db_request, monkeypatch):
         docs = pretend.stub()
         task = pretend.stub()
+
+        db_request.registry.settings = {"celery.scheduler_url": "redis://redis:6379/0"}
 
         def project_docs(db, project_name=None):
             return docs
@@ -625,9 +618,9 @@ class TestPartialReindex:
 
         db_request.registry.update(
             {
-                "elasticsearch.client": es_client,
-                "elasticsearch.index": "warehouse",
-                "elasticsearch.shards": 42,
+                "opensearch.client": es_client,
+                "opensearch.index": "warehouse",
+                "opensearch.shards": 42,
                 "sqlalchemy.engine": db_engine,
             }
         )
@@ -636,9 +629,7 @@ class TestPartialReindex:
             lambda client, iterable, index=None: [None]
         )
         monkeypatch.setattr(warehouse.search.tasks, "parallel_bulk", parallel_bulk)
-        monkeypatch.setattr(
-            redis.StrictRedis, "from_url", lambda *a, **kw: pretend.stub(lock=NotLock)
-        )
+        monkeypatch.setattr(warehouse.search.tasks, "SearchLock", NotLock)
 
         reindex_project(task, db_request, "foo")
 

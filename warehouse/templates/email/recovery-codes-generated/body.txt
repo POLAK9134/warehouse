@@ -1,0 +1,11 @@
+{# SPDX-License-Identifier: Apache-2.0 -#}
+
+{% extends "email/_base/body.txt" %}
+
+{% block content %}
+{% trans username=username, email_address='admin@pypi.org' %}
+New recovery codes for your PyPI account '{{ username }}' have been generated.
+
+If you did not make this change, you can email {{ email_address }} to communicate
+with the PyPI administrators.{% endtrans %}
+{% endblock %}

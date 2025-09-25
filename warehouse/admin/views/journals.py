@@ -1,14 +1,4 @@
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-# http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
 
 import shlex
 
@@ -18,14 +8,15 @@ from pyramid.view import view_config
 from sqlalchemy import and_
 from sqlalchemy.orm import joinedload
 
+from warehouse.authnz import Permissions
 from warehouse.packaging.models import JournalEntry
 from warehouse.utils.paginate import paginate_url_factory
 
 
 @view_config(
     route_name="admin.journals.list",
-    renderer="admin/journals/list.html",
-    permission="moderator",
+    renderer="warehouse.admin:templates/admin/journals/list.html",
+    permission=Permissions.AdminJournalRead,
     uses_session=True,
 )
 def journals_list(request):
@@ -55,8 +46,6 @@ def journals_list(request):
                     filters.append(JournalEntry.version.ilike(value))
                 if field.lower() == "user":
                     filters.append(JournalEntry._submitted_by.like(value))
-                if field.lower() == "ip":
-                    filters.append(JournalEntry.submitted_from.ilike(value))
             else:
                 filters.append(JournalEntry.name.ilike(term))
 

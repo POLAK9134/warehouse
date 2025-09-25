@@ -1,14 +1,4 @@
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-# http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
 
 import functools
 
@@ -19,6 +9,8 @@ from pyramid.threadlocal import get_current_request
 
 from warehouse.cache.http import add_vary
 
+from .extensions import FallbackInternationalizationExtension
+
 KNOWN_LOCALES = {
     identifier: Locale.parse(identifier, sep="_")
     for identifier in [
@@ -26,8 +18,8 @@ KNOWN_LOCALES = {
         "es",  # Spanish
         "fr",  # French
         "ja",  # Japanese
-        "pt_BR",  # Brazilian Portugeuse
-        "uk",  # Ukranian
+        "pt_BR",  # Brazilian Portuguese
+        "uk",  # Ukrainian
         "el",  # Greek
         "de",  # German
         "zh_Hans",  # Simplified Chinese
@@ -35,6 +27,7 @@ KNOWN_LOCALES = {
         "ru",  # Russian
         "he",  # Hebrew
         "eo",  # Esperanto
+        "ko",  # Korean
     ]
 }
 
@@ -61,6 +54,13 @@ class LazyString:
     def __str__(self):
         return self.fn(*self.args, **self.kwargs)
 
+    def __eq__(self, other):
+        return (
+            self.args == other.args and self.kwargs == other.kwargs
+            if isinstance(other, LazyString)
+            else self.args == (other,) and not self.kwargs
+        )
+
 
 def _locale(request):
     """
@@ -70,24 +70,14 @@ def _locale(request):
 
 
 def _negotiate_locale(request):
-    locale_name = getattr(request, LOCALE_ATTR, None)
-    if locale_name is not None:
+    locale_name = default_locale_negotiator(request)
+    if locale_name in KNOWN_LOCALES:
         return locale_name
 
-    locale_name = request.params.get(LOCALE_ATTR)
-    if locale_name is not None:
-        return locale_name
+    if request.accept_language:
+        return request.accept_language.best_match(tuple(KNOWN_LOCALES.keys()))
 
-    locale_name = request.cookies.get(LOCALE_ATTR)
-    if locale_name is not None:
-        return locale_name
-
-    if not request.accept_language:
-        return default_locale_negotiator(request)
-
-    return request.accept_language.best_match(
-        tuple(KNOWN_LOCALES.keys()), default_match=default_locale_negotiator(request)
-    )
+    return None
 
 
 def _localize(request, message, **kwargs):
@@ -170,7 +160,7 @@ def translated_view(view, info):
         return wrapped
 
 
-translated_view.options = {"has_translations"}
+translated_view.options = {"has_translations"}  # type: ignore
 
 
 def includeme(config):
@@ -182,6 +172,10 @@ def includeme(config):
     config.add_translation_dirs("warehouse:locale/")
 
     config.set_locale_negotiator(_negotiate_locale)
+
+    config.get_settings().setdefault(
+        "jinja2.i18n_extension", FallbackInternationalizationExtension
+    )
 
     # Register our i18n/l10n filters for Jinja2
     filters = config.get_settings().setdefault("jinja2.filters", {})

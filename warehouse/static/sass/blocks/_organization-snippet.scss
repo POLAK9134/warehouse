@@ -1,0 +1,21 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
+@import "snippet";
+
+/*
+  A card that contains information about a organization. Often found in organization lists.
+  The card can be an "a" or "div" element, but if it contains a link, choosing
+  a top-level "a" element is recommended for accessibility reasons.
+
+  <a class="organization-snippet" href="/link/to/target">
+    <h3 class="organization-snippet__title">
+      // Package title
+      <span class="organization-snippet__version">// Version</span> // Optional!
+    </h3>
+    <p class="organization-snippet__description">// Description</p>
+  </a>
+*/
+
+.organization-snippet {
+  @include snippet(url("../images/sitemap.png"), url("../images/sitemap.svg"));
+}

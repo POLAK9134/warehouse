@@ -1,25 +1,9 @@
-/* Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- * http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
- */
-
-// The nature of the web being what it is, we often will need to use Polyfills
-// to get support for what we want. This will pull in babel-polyfill which will
-// ensure we have an ES6 like environment.
-import "@babel/polyfill";
+/* SPDX-License-Identifier: Apache-2.0 */
 
 // Import stimulus
-import "@stimulus/polyfills";
-import { Application } from "stimulus";
-import { definitionsFromContext } from "stimulus/webpack-helpers";
+import { Application } from "@hotwired/stimulus";
+import { definitionsFromContext } from "@hotwired/stimulus-webpack-helpers";
+import { Autocomplete } from "stimulus-autocomplete";
 
 // We'll use docReady as a modern replacement for $(document).ready() which
 // does not require all of jQuery to use. This will let us use it without
@@ -27,27 +11,16 @@ import { definitionsFromContext } from "stimulus/webpack-helpers";
 import docReady from "warehouse/utils/doc-ready";
 
 // Import our utility functions
-import Analytics from "warehouse/utils/analytics";
 import HTMLInclude from "warehouse/utils/html-include";
 import * as formUtils from "warehouse/utils/forms";
-import Clipboard from "clipboard";
 import PositionWarning from "warehouse/utils/position-warning";
 import Statuspage from "warehouse/utils/statuspage";
 import timeAgo from "warehouse/utils/timeago";
 import searchFilterToggle from "warehouse/utils/search-filter-toggle";
-import RepositoryInfo from "warehouse/utils/repository-info";
 import BindModalKeys from "warehouse/utils/bind-modal-keys";
 import BindFilterKeys from "warehouse/utils/bind-filter-keys";
 import {GuardWebAuthn, AuthenticateWebAuthn, ProvisionWebAuthn} from "warehouse/utils/webauthn";
-
-// Do this before anything else, to potentially capture errors down the line
-docReady(() => {
-  /* global Raven */
-  let element = document.querySelector("script[data-sentry-frontend-dsn]");
-  if (element && typeof Raven !== "undefined") {
-    Raven.config(element.dataset.sentryFrontendDsn).install();
-  }
-});
+import checkProxyProtection from "warehouse/utils/proxy-protection";
 
 // Show unsupported browser warning if necessary
 docReady(() => {
@@ -74,47 +47,11 @@ docReady(() => {
 // Kick off the client side HTML includes.
 docReady(HTMLInclude);
 
-// Trigger our analytics code.
-docReady(Analytics);
-
 // Handle the JS based automatic form submission.
 docReady(formUtils.submitTriggers);
 docReady(formUtils.registerFormValidation);
 
 docReady(Statuspage);
-
-// Copy handler for copy tooltips, e.g.
-//   - the pip command on package detail page
-//   - the copy hash on package detail page
-//   - the copy hash on release maintainers page
-docReady(() => {
-  let setCopiedTooltip = (e) => {
-    e.trigger.setAttribute("data-tooltip-label", "Copied");
-    e.trigger.setAttribute("role", "alert");
-    e.clearSelection();
-  };
-
-  new Clipboard(".copy-tooltip").on("success", setCopiedTooltip);
-
-  let setOriginalLabel = (element) => {
-    element.setAttribute("data-tooltip-label", "Copy to clipboard");
-    element.removeAttribute("role");
-    element.blur();
-  };
-
-  let tooltippedElems = Array.from(document.querySelectorAll(".copy-tooltip"));
-
-  tooltippedElems.forEach((element) => {
-    element.addEventListener("focusout",
-      setOriginalLabel.bind(undefined, element),
-      false
-    );
-    element.addEventListener("mouseout",
-      setOriginalLabel.bind(undefined, element),
-      false
-    );
-  });
-});
 
 // Close modals when escape button is pressed
 docReady(() => {
@@ -142,25 +79,6 @@ docReady(() => {
     resizeTimer = setTimeout(PositionWarning, 200);
   };
   window.addEventListener("resize", onResize, false);
-});
-
-docReady(() => {
-  let changeRoleForms = document.querySelectorAll("form.table__change-role");
-
-  if (changeRoleForms) {
-    for (let form of changeRoleForms) {
-      let changeButton = form.querySelector("button.table__change-button");
-      let changeSelect = form.querySelector("select.table__change-field");
-
-      changeSelect.addEventListener("change", function (event) {
-        if (event.target.value === changeSelect.dataset.original) {
-          changeButton.style.display = "none";
-        } else {
-          changeButton.style.display = "block";
-        }
-      });
-    }
-  }
 });
 
 let bindDropdowns = function () {
@@ -236,6 +154,9 @@ docReady(ProvisionWebAuthn);
 // Get WebAuthn authentication ready
 docReady(AuthenticateWebAuthn);
 
+// Initialize proxy protection
+docReady(checkProxyProtection);
+
 docReady(() => {
   const tokenSelect = document.getElementById("token_scope");
 
@@ -257,11 +178,9 @@ docReady(() => {
 // Bind again when client-side includes have been loaded (for the logged-in
 // user dropdown)
 document.addEventListener("CSILoaded", bindDropdowns);
+document.addEventListener("CSILoaded", PositionWarning);
 
 const application = Application.start();
 const context = require.context("./controllers", true, /\.js$/);
 application.load(definitionsFromContext(context));
-
-docReady(() => {
-  RepositoryInfo();
-});
+application.register("autocomplete", Autocomplete);

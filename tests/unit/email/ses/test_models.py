@@ -1,14 +1,4 @@
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-# http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
 
 import pytest
 
@@ -89,6 +79,16 @@ class TestEmailStatus:
 
         assert status.save().status is EmailStatuses.Delivered
         assert email.transient_bounces == 0
+
+    def test_duplicate_delivery_does_nothing(self, db_session):
+        email = EmailFactory.create()
+        em = EmailMessageFactory.create(to=email.email)
+
+        status = EmailStatus.load(em)
+        status.deliver()
+        status.deliver()
+
+        assert status.save().status is EmailStatuses.Delivered
 
     def test_delivery_after_soft_bounce(self, db_session):
         email = EmailFactory.create()
@@ -213,6 +213,17 @@ class TestEmailStatus:
         status.complain()
 
         assert em.missing
+
+    def test_delivery_after_hard_bounce(self, db_session):
+        email = EmailFactory.create(transient_bounces=3)
+        em = EmailMessageFactory.create(to=email.email)
+
+        status = EmailStatus.load(em)
+        status.bounce()
+        status.deliver()
+
+        assert email.transient_bounces == 0
+        assert not email.verified
 
     @pytest.mark.parametrize(
         "start_status",

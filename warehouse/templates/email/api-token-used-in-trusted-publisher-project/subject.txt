@@ -1,0 +1,5 @@
+{# SPDX-License-Identifier: Apache-2.0 -#}
+
+{% extends "email/_base/subject.txt" %}
+
+{% block subject %}{% trans project_name=project_name %}API token used to upload to project {{ project_name }} despite Trusted Publishing enabled{% endtrans %}{% endblock %}

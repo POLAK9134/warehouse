@@ -1,0 +1,5 @@
+{# SPDX-License-Identifier: Apache-2.0 -#}
+
+{% extends "email/_base/subject.txt" %}
+
+{% block subject %}{% trans username=username, organization_name=organization_name %}{{ username }} has been removed from the "{{ organization_nmae }}" organization{% endtrans %}{% endblock %}

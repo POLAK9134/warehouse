@@ -1,23 +1,12 @@
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-# http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
 
 import json
 
 import requests
 
-from pyramid.httpexceptions import HTTPBadRequest, HTTPServiceUnavailable
-from pyramid.response import Response
+from pyramid.httpexceptions import HTTPBadRequest, HTTPOk, HTTPServiceUnavailable
 from pyramid.view import view_config
-from sqlalchemy.orm.exc import NoResultFound
+from sqlalchemy.exc import NoResultFound
 from sqlalchemy.sql import exists
 
 from warehouse.email.ses.models import EmailMessage, EmailStatus, Event, EventTypes
@@ -32,7 +21,7 @@ def _verify_sns_message(request, message):
 
     try:
         verifier.verify(message)
-    except sns.InvalidMessage as exc:
+    except sns.InvalidMessageError as exc:
         raise HTTPBadRequest(str(exc)) from None
 
 
@@ -60,7 +49,7 @@ def confirm_subscription(request):
         TopicArn=data["TopicArn"], Token=data["Token"], AuthenticateOnUnsubscribe="true"
     )
 
-    return Response()
+    return HTTPOk()
 
 
 @view_config(
@@ -87,7 +76,7 @@ def notification(request):
         exists().where(Event.event_id == data["MessageId"])
     ).scalar()
     if event_exists:
-        return Response()
+        return HTTPOk()
 
     message = json.loads(data["Message"])
     message_id = message["mail"]["messageId"]
@@ -129,4 +118,4 @@ def notification(request):
         )
     )
 
-    return Response()
+    return HTTPOk()

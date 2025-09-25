@@ -1,9 +1,5 @@
-BINDIR = $(PWD)/.state/env/bin
-GITHUB_ACTIONS := $(shell echo "$${GITHUB_ACTIONS:-false}")
-GITHUB_BASE_REF := $(shell echo "$${GITHUB_BASE_REF:-false}")
 DB := example
 IPYTHON := no
-LOCALES := $(shell .state/env/bin/python -c "from warehouse.i18n import KNOWN_LOCALES; print(' '.join(set(KNOWN_LOCALES)-{'en'}))")
 
 # set environment variable WAREHOUSE_IPYTHON_SHELL=1 if IPython
 # needed in development environment
@@ -11,28 +7,26 @@ ifeq ($(WAREHOUSE_IPYTHON_SHELL), 1)
     IPYTHON = yes
 endif
 
-define DEPCHECKER
-import sys
-from pip_api import parse_requirements
+# Optimization: if the user explicitly passes tests via `T`,
+# disable xdist (since the overhead of spawning workers is typically
+# higher than running a small handful of specific tests).
+# Only do this when the user doesn't set any explicit `TESTARGS` to avoid
+# confusion.
+COVERAGE := yes
+ifneq ($(T),)
+		COVERAGE = no
+		ifeq ($(TESTARGS),)
+				TESTARGS = -n 0
+		endif
+endif
 
-left, right = sys.argv[1:3]
-left_reqs = parse_requirements(left).keys()
-right_reqs = parse_requirements(right).keys()
-
-extra_in_left = left_reqs - right_reqs
-extra_in_right = right_reqs - left_reqs
-
-if extra_in_left:
-	for dep in sorted(extra_in_left):
-		print("- {}".format(dep))
-
-if extra_in_right:
-	for dep in sorted(extra_in_right):
-		print("+ {}".format(dep))
-
-if extra_in_left or extra_in_right:
-	sys.exit(1)
-endef
+# PEP 669 introduced sys.monitoring, a lighter-weight way to monitor
+# the execution. While this introduces significant speed-up during test
+# execution, coverage does not yet support dynamic contexts when enabled.
+# This variable can be set to other tracers (ctrace, pytrace) to fall
+# back use them.
+# https://nedbatchelder.com/blog/202312/coveragepy_with_sysmonitoring.html
+COVERAGE_CORE ?= sysmon
 
 default:
 	@echo "Call a specific subcommand:"
@@ -44,29 +38,33 @@ default:
 	@echo
 	@exit 1
 
-.state/env/pyvenv.cfg: requirements/dev.txt requirements/docs.txt requirements/lint.txt requirements/ipython.txt
-	# Create our Python 3.8 virtual environment
-	rm -rf .state/env
-	python3.8 -m venv .state/env
+.state/docker-build-base: Dockerfile package.json package-lock.json requirements/main.txt requirements/deploy.txt requirements/lint.txt requirements/tests.txt requirements/dev.txt
+	# Build our base container for this project.
+	docker compose build --build-arg IPYTHON=$(IPYTHON) --force-rm base
 
-	# install/upgrade general requirements
-	.state/env/bin/python -m pip install --upgrade pip setuptools wheel
+	# Mark the state so we don't rebuild this needlessly.
+	mkdir -p .state
+	touch .state/docker-build-base
 
-	# install various types of requirements
-	.state/env/bin/python -m pip install -r requirements/dev.txt
-	.state/env/bin/python -m pip install -r requirements/docs.txt
-	.state/env/bin/python -m pip install -r requirements/lint.txt
+.state/docker-build-static: Dockerfile package.json package-lock.json babel.config.js
+	# Build our static container for this project.
+	docker compose build --force-rm static
 
-	# install ipython if enabled
-ifeq ($(IPYTHON),"yes")
-	.state/env/bin/python -m pip install -r requirements/ipython.txt
-endif
+	# Mark the state so we don't rebuild this needlessly.
+	mkdir -p .state
+	touch .state/docker-build-static
 
-.state/docker-build: Dockerfile package.json package-lock.json requirements/main.txt requirements/deploy.txt
-	# Build our docker containers for this project.
-	docker-compose build --build-arg IPYTHON=$(IPYTHON) --force-rm web
-	docker-compose build --force-rm worker
-	docker-compose build --force-rm static
+.state/docker-build-docs: Dockerfile requirements/docs-dev.txt requirements/docs-blog.txt requirements/docs-user.txt
+	# Build the worker container for this project
+	docker compose build --build-arg  USER_ID=$(shell id -u)  --build-arg GROUP_ID=$(shell id -g) --force-rm dev-docs
+
+	# Mark the state so we don't rebuild this needlessly.
+	mkdir -p .state
+	touch .state/docker-build-docs
+
+.state/docker-build: .state/docker-build-base .state/docker-build-static .state/docker-build-docs
+	# Build the worker container for this project
+	docker compose build --force-rm worker
 
 	# Mark the state so we don't rebuild this needlessly.
 	mkdir -p .state
@@ -78,127 +76,115 @@ build:
 	docker system prune -f --filter "label=com.docker.compose.project=warehouse"
 
 serve: .state/docker-build
-	docker-compose up --remove-orphans
+	$(MAKE) .state/db-populated
+	$(MAKE) .state/search-indexed
+	docker compose up --remove-orphans
 
-debug: .state/docker-build
-	docker-compose run --rm --service-ports web
+debug: .state/docker-build-base
+	docker compose run --rm --service-ports web
 
-tests: .state/docker-build
-	docker-compose run --rm web env -i ENCODING="C.UTF-8" \
-								  PATH="/opt/warehouse/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
-								  bin/tests --postgresql-host db $(T) $(TESTARGS)
+tests: .state/docker-build-base
+	docker compose run --rm --env COVERAGE=$(COVERAGE) --env COVERAGE_CORE=$(COVERAGE_CORE) tests bin/tests --postgresql-host db $(T) $(TESTARGS)
 
-static_tests: .state/docker-build
-	docker-compose run --rm static env -i ENCODING="C.UTF-8" \
-								  PATH="/opt/warehouse/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
-								  bin/static_tests $(T) $(TESTARGS)
+static_tests: .state/docker-build-static
+	docker compose run --rm static bin/static_tests $(T) $(TESTARGS)
 
-static_pipeline: .state/docker-build
-	docker-compose run --rm static env -i ENCODING="C.UTF-8" \
-								  PATH="/opt/warehouse/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
-								  bin/static_pipeline $(T) $(TESTARGS)
+static_pipeline: .state/docker-build-static
+	docker compose run --rm static bin/static_pipeline $(T) $(TESTARGS)
 
-reformat: .state/docker-build
-	docker-compose run --rm web env -i ENCODING="C.UTF-8" \
-								  PATH="/opt/warehouse/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
-								  bin/reformat
+reformat: .state/docker-build-base
+	docker compose run --rm base bin/reformat
 
-lint: .state/docker-build
-	docker-compose run --rm web env -i ENCODING="C.UTF-8" \
-								  PATH="/opt/warehouse/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
-								  bin/lint && bin/static_lint
+lint: .state/docker-build-base .state/docker-build-static
+	docker compose run --rm base bin/lint
+	docker compose run --rm static bin/static_lint
 
-docs: .state/env/pyvenv.cfg
-	$(MAKE) -C docs/ doctest SPHINXOPTS="-W" SPHINXBUILD="$(BINDIR)/sphinx-build"
-	$(MAKE) -C docs/ html SPHINXOPTS="-W" SPHINXBUILD="$(BINDIR)/sphinx-build"
+dev-docs: .state/docker-build-docs
+	docker compose run --rm dev-docs bin/dev-docs
 
-licenses:
-	bin/licenses
+user-docs: .state/docker-build-docs
+	docker compose run --rm user-docs bin/user-docs
 
-export DEPCHECKER
-deps: .state/env/pyvenv.cfg
-	$(eval TMPDIR := $(shell mktemp -d))
-	$(BINDIR)/pip-compile --upgrade --allow-unsafe -o $(TMPDIR)/deploy.txt requirements/deploy.in > /dev/null
-	$(BINDIR)/pip-compile --upgrade --allow-unsafe -o $(TMPDIR)/main.txt requirements/main.in > /dev/null
-	$(BINDIR)/pip-compile --upgrade --allow-unsafe -o $(TMPDIR)/lint.txt requirements/lint.in > /dev/null
-	echo "$$DEPCHECKER" | $(BINDIR)/python - $(TMPDIR)/deploy.txt requirements/deploy.txt
-	echo "$$DEPCHECKER" | $(BINDIR)/python - $(TMPDIR)/main.txt requirements/main.txt
-	echo "$$DEPCHECKER" | $(BINDIR)/python - $(TMPDIR)/lint.txt requirements/lint.txt
-	rm -r $(TMPDIR)
-	$(BINDIR)/pip check
+blog: .state/docker-build-docs
+	docker compose run --rm blog mkdocs build -f docs/mkdocs-blog.yml
+
+licenses: .state/docker-build-base
+	docker compose run --rm base bin/licenses
+
+deps: .state/docker-build-base
+	docker compose run --rm base bin/deps
+
+deps_upgrade_all: .state/docker-build-base
+	docker compose run --rm base bin/deps-upgrade -a
+
+deps_upgrade_project: .state/docker-build-base
+	docker compose run --rm base bin/deps-upgrade -p $(P)
+
+translations: .state/docker-build-base
+	docker compose run --rm base bin/translations
 
 requirements/%.txt: requirements/%.in
-	$(BINDIR)/pip-compile --allow-unsafe --generate-hashes --output-file=$@ $<
+	docker compose run --rm base bin/pip-compile --generate-hashes --output-file=$@ $<
 
+resetdb: .state/docker-build-base
+	docker compose pause web worker
+	docker compose up -d db
+	docker compose exec --user postgres db /docker-entrypoint-initdb.d/init-dbs.sh
+	rm -f .state/db-populated .state/db-migrated
+	$(MAKE) initdb
+	docker compose unpause web worker
 
-github-actions-deps:
-ifneq ($(GITHUB_BASE_REF), false)
-	git fetch origin $(GITHUB_BASE_REF):refs/remotes/origin/$(GITHUB_BASE_REF)
-	# Check that the following diff will exit with 0 or 1
-	git diff --name-only FETCH_HEAD || test $? -le 1 || exit 1
-	# Make the dependencies if any changed files are requirements files, otherwise exit
-	git diff --name-only FETCH_HEAD | grep '^requirements/' || exit 0 && $(MAKE) deps
-endif
-
-initdb:
-	docker-compose run --rm web psql -h db -d postgres -U postgres -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname ='warehouse';"
-	docker-compose run --rm web psql -h db -d postgres -U postgres -c "DROP DATABASE IF EXISTS warehouse"
-	docker-compose run --rm web psql -h db -d postgres -U postgres -c "CREATE DATABASE warehouse ENCODING 'UTF8'"
-	xz -d -f -k dev/$(DB).sql.xz --stdout | docker-compose run --rm web psql -h db -d warehouse -U postgres -v ON_ERROR_STOP=1 -1 -f -
-	docker-compose run --rm web python -m warehouse db upgrade head
+.state/search-indexed: .state/db-populated
 	$(MAKE) reindex
-	docker-compose run web python -m warehouse sponsors populate-db
+	mkdir -p .state && touch .state/search-indexed
 
-reindex:
-	docker-compose run --rm web python -m warehouse search reindex
+.state/db-populated: .state/db-migrated
+	docker compose run --rm web python -m warehouse sponsors populate-db
+	docker compose run --rm web python -m warehouse classifiers sync
+	docker compose exec --user postgres db psql -U postgres warehouse -f /post-migrations.sql
+	mkdir -p .state && touch .state/db-populated
 
-shell:
-	docker-compose run --rm web python -m warehouse shell
+.state/db-migrated: .state/docker-build-base
+	docker compose up -d db
+	docker compose exec db /usr/local/bin/wait-for-db
+	$(MAKE) runmigrations
+	mkdir -p .state && touch .state/db-migrated
+
+initdb: .state/docker-build-base .state/db-populated
+	$(MAKE) reindex
+
+inittuf: .state/db-migrated
+	docker compose up -d rstuf-api
+	docker compose up -d rstuf-worker
+	docker compose run --rm web python -m warehouse tuf bootstrap dev/rstuf/bootstrap.json --api-server http://rstuf-api
+
+runmigrations: .state/docker-build-base
+	docker compose run --rm web python -m warehouse db upgrade head
+
+checkdb: .state/docker-build-base
+	docker compose run --rm web bin/db-check
+
+reindex: .state/docker-build-base
+	docker compose run --rm web python -m warehouse search reindex
+
+shell: .state/docker-build-base
+	docker compose run --rm web python -m warehouse shell
+
+totp: .state/docker-build-base
+	@docker compose run --rm base bin/devtotp
+
+dbshell: .state/docker-build-base
+	docker compose run --rm web psql -h db -d warehouse -U postgres
 
 clean:
 	rm -rf dev/*.sql
 
 purge: stop clean
-	rm -rf .state
-	docker-compose rm --force
+	rm -rf .state dev/.coverage* dev/.mypy_cache dev/.pip-cache dev/.pip-tools-cache dev/.pytest_cache .state/db-populated .state/db-migrated
+	docker compose down -v --remove-orphans
+	docker compose rm --force
 
 stop:
-	docker-compose down -v
+	docker compose stop
 
-compile-pot: .state/env/pyvenv.cfg
-	PYTHONPATH=$(PWD) $(BINDIR)/pybabel extract \
-		-F babel.cfg \
-		--omit-header \
-		--output="warehouse/locale/messages.pot" \
-		warehouse
-
-init-po: .state/env/pyvenv.cfg
-	$(BINDIR)/pybabel init \
-		--input-file="warehouse/locale/messages.pot" \
-		--output-dir="warehouse/locale/" \
-		--locale="$(L)"
-
-update-po: .state/env/pyvenv.cfg
-	$(BINDIR)/pybabel update \
-		--input-file="warehouse/locale/messages.pot" \
-		--output-file="warehouse/locale/$(L)/LC_MESSAGES/messages.po" \
-		--locale="$(L)"
-
-compile-po: .state/env/pyvenv.cfg
-	$(BINDIR)/pybabel compile \
-		--input-file="warehouse/locale/$(L)/LC_MESSAGES/messages.po" \
-		--directory="warehouse/locale/" \
-		--locale="$(L)"
-
-build-mos: compile-pot
-	for LOCALE in $(LOCALES) ; do \
-		L=$$LOCALE $(MAKE) compile-po ; \
-		done
-
-translations: compile-pot
-ifneq ($(GITHUB_ACTIONS), false)
-	git diff --quiet ./warehouse/locale/messages.pot || (echo "There are outstanding translations, run 'make translations' and commit the changes."; exit 1)
-else
-endif
-
-.PHONY: default build serve initdb shell tests docs deps clean purge debug stop compile-pot
+.PHONY: default build serve resetdb initdb shell dbshell tests dev-docs user-docs deps deps_upgrade_all deps_upgrade_project clean purge debug stop compile-pot runmigrations checkdb

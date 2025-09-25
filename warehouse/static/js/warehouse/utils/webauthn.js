@@ -1,16 +1,4 @@
-/* Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- * http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
- */
-
+/* SPDX-License-Identifier: Apache-2.0 */
 
 const populateWebAuthnErrorList = (errors) => {
   const errorList = document.getElementById("webauthn-errors");
@@ -49,12 +37,6 @@ const doWebAuthn = (formId, func) => {
   });
 };
 
-const hexEncode = (buf) => {
-  return Array.from(buf).map((x) => {
-    return ("0" + x.toString(16)).substr(-2);
-  }).join("");
-};
-
 const webAuthnBtoA = (encoded) => {
   return btoa(encoded).replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
 };
@@ -91,11 +73,13 @@ const transformAssertion = (assertion) => {
 
   return {
     id: assertion.id,
-    rawId: webAuthnBtoA(rawId),
+    rawId: webAuthnBtoA(String.fromCharCode(...rawId)),
+    response: {
+      authenticatorData: webAuthnBtoA(String.fromCharCode(...authData)),
+      clientDataJSON: webAuthnBtoA(String.fromCharCode(...clientDataJSON)),
+      signature: webAuthnBtoA(String.fromCharCode(...sig)),
+    },
     type: assertion.type,
-    authData: webAuthnBtoA(String.fromCharCode(...authData)),
-    clientData: webAuthnBtoA(String.fromCharCode(...clientDataJSON)),
-    signature: hexEncode(sig),
     assertionClientExtensions: JSON.stringify(assertionClientExtensions),
   };
 };
@@ -118,10 +102,12 @@ const transformCredential = (credential) => {
 
   return {
     id: credential.id,
-    rawId: webAuthnBtoA(rawId),
+    rawId: webAuthnBtoA(String.fromCharCode(...rawId)),
     type: credential.type,
-    attObj: webAuthnBtoA(String.fromCharCode(...attObj)),
-    clientData: webAuthnBtoA(String.fromCharCode(...clientDataJSON)),
+    response: {
+      attestationObject: webAuthnBtoA(String.fromCharCode(...attObj)),
+      clientDataJSON: webAuthnBtoA(String.fromCharCode(...clientDataJSON)),
+    },
     registrationClientExtensions: JSON.stringify(registrationClientExtensions),
   };
 };
@@ -138,16 +124,19 @@ const postCredential = async (label, credential, token) => {
       cache: "no-cache",
       body: formData,
       credentials: "same-origin",
-    }
+    },
   );
 
   return await resp.json();
 };
 
-const postAssertion = async (assertion, token) => {
+const postAssertion = async (assertion, token, rememberDevice) => {
   const formData = new FormData();
   formData.set("credential", JSON.stringify(assertion));
   formData.set("csrf_token", token);
+  if (rememberDevice) {
+    formData.set("remember_device", "true");
+  }
 
   const resp = await fetch(
     "/account/webauthn-authenticate/validate" + window.location.search, {
@@ -155,7 +144,7 @@ const postAssertion = async (assertion, token) => {
       cache: "no-cache",
       body: formData,
       credentials: "same-origin",
-    }
+    },
   );
 
   return await resp.json();
@@ -188,7 +177,7 @@ export const ProvisionWebAuthn = () => {
       "/manage/account/webauthn-provision/options", {
         cache: "no-cache",
         credentials: "same-origin",
-      }
+      },
     );
 
     const credentialOptions = await resp.json();
@@ -218,7 +207,7 @@ export const AuthenticateWebAuthn = () => {
       "/account/webauthn-authenticate/options" + window.location.search, {
         cache: "no-cache",
         credentials: "same-origin",
-      }
+      },
     );
 
     const assertionOptions = await resp.json();
@@ -227,13 +216,14 @@ export const AuthenticateWebAuthn = () => {
       return;
     }
 
+    const rememberDevice = document.getElementById("remember_device_webauthn").checked;
     const transformedOptions = transformAssertionOptions(assertionOptions);
     await navigator.credentials.get({
       publicKey: transformedOptions,
     }).then(async (assertion) => {
       const transformedAssertion = transformAssertion(assertion);
 
-      const status = await postAssertion(transformedAssertion, csrfToken);
+      const status = await postAssertion(transformedAssertion, csrfToken, rememberDevice);
       if (status.fail) {
         populateWebAuthnErrorList(status.fail.errors);
         return;

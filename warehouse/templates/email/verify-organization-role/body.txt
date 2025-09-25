@@ -1,0 +1,18 @@
+{# SPDX-License-Identifier: Apache-2.0 -#}
+
+{% extends "email/_base/body.txt" %}
+
+{% block content %}
+{% trans initiator_username=initiator_username, organization_name=organization_name %}{{ initiator_username }} has invited you to join the "{{ organization_name }}" organization{% endtrans %}.
+
+If you wish to proceed, follow this link to accept or decline this invitation:
+{{ request.route_url('accounts.verify-organization-role', _query={'token': token}) }}
+
+{% trans %}Otherwise, you can safely ignore this email.{% endtrans %}
+
+{% trans n_hours=n_hours %}This link will expire in {{ n_hours }} hours.{% endtrans %}
+{% endblock %}
+
+{% block reason %}
+{% trans %}You are receiving this because you were invited to join this organization.{% endtrans %}
+{% endblock %}

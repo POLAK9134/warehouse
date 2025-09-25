@@ -1,0 +1,37 @@
+{# SPDX-License-Identifier: Apache-2.0 -#}
+
+{% extends "email/_base/body.txt" %}
+
+{% block content %}
+PyPI user {{ username }} has removed a trusted publisher from a project
+({{ project_name }}) that you manage.
+
+Publisher information:
+
+* Publisher: {{ publisher.publisher_name }}
+{%- if publisher.publisher_name == "GitHub" %}
+* Workflow: {{ publisher }}
+* Owner: {{ publisher.repository_owner }}
+* Repository: {{ publisher.repository_name }}
+{%- if publisher.environment %}
+* Environment: {{ publisher.environment }}
+{%- endif %}
+{%- elif publisher.publisher_name == "Google" %}
+* Email: {{ publisher.email }}
+{%- if publisher.sub %}
+* Subject: {{ publisher.sub }}
+{%- endif %}
+{% elif publisher.publisher_name == "ActiveState" %}
+* Platform Project URL: {{ publisher.publisher_url }}
+* Organization: {{ publisher.organization }}
+* Project: {{ publisher.activestate_project_name }}
+* Actor: {{ publisher.actor }}
+{%- endif %}
+
+If you did not make this change and you think it was made in error, you can
+check the "Security history" tab on the project's page.
+
+If you are unable to revert the change and need to do so, you can email
+admin@pypi.org to communicate with the PyPI administrators.
+
+{% endblock %}

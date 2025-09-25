@@ -1,14 +1,4 @@
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-# http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
 
 import datetime
 
@@ -110,7 +100,7 @@ class TestRateLimiter:
             metrics=metrics,
         )
 
-        current = datetime.datetime.now(tz=datetime.timezone.utc)
+        current = datetime.datetime.now(tz=datetime.UTC)
         stats = iter(
             [
                 (0, 0),
@@ -119,7 +109,7 @@ class TestRateLimiter:
             ]
         )
 
-        limiter._window = pretend.stub(get_window_stats=lambda l, *a: next(stats))
+        limiter._window = pretend.stub(get_window_stats=lambda L, *a: next(stats))
 
         resets_in = limiter.resets_in("foo")
 
@@ -158,6 +148,12 @@ class TestRateLimit:
                 metrics=metrics,
             )
         ]
+
+    def test_repr(self):
+        assert repr(RateLimit("one per hour")) == (
+            'RateLimit("one per hour", identifiers=None, '
+            "limiter_class=<class 'warehouse.rate_limiting.RateLimiter'>)"
+        )
 
     def test_eq(self):
         assert RateLimit("1 per 5 minutes", identifiers=["foo"]) == RateLimit(

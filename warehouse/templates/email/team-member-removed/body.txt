@@ -1,0 +1,11 @@
+{# SPDX-License-Identifier: Apache-2.0 -#}
+
+{% extends "email/_base/body.txt" %}
+
+{% block content %}
+{% trans username=username, organization_name=organization_name, team_name=team_name, submitter=submitter %}{{ username }} has been removed as a member of the "{{ team_name }}" team in the "{{ organization_name }}" organization by {{ submitter }}.{% endtrans %}
+{% endblock %}
+
+{% block reason %}
+{% trans %}You are receiving this because you are an owner or a manager of the organization.{% endtrans %}
+{% endblock %}

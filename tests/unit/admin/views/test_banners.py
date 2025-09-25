@@ -1,14 +1,5 @@
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-# http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
+
 import datetime
 import uuid
 
@@ -16,7 +7,7 @@ import pretend
 import pytest
 
 from pyramid.httpexceptions import HTTPNotFound
-from sqlalchemy.orm.exc import NoResultFound
+from sqlalchemy.exc import NoResultFound
 from webob.multidict import MultiDict
 
 from warehouse.admin.views import banners as views
@@ -106,7 +97,7 @@ class TestEditBanner:
     def test_update_banner(self, db_request, banner_data):
         banner = BannerFactory.create(fa_icon="custom")
         assert banner.is_live
-        form = views.BannerForm(MultiDict({}), banner)
+        form = views.BannerForm(MultiDict(), banner)
         data = form.data.copy()
         data["name"] = "New Name"
         data["end"] = str(data["end"])
@@ -134,7 +125,7 @@ class TestEditBanner:
 
     def test_form_errors_if_invalid_post_data(self, db_request):
         banner = BannerFactory.create()
-        form = views.BannerForm(MultiDict({}), banner)
+        form = views.BannerForm(MultiDict(), banner)
         data = form.data.copy()
         data["name"] = "New name"
         data["end"] = ""  # date is required
@@ -217,19 +208,23 @@ class TestPreviewBanner:
 
 
 class TestBannerForm:
-    def test_required_fields(self, banner_data):
-        form = views.BannerForm(data={})
-
-        assert form.validate() is False
-        assert set(form.errors) == set(banner_data)
-
-    def test_valid_data(self, banner_data):
-        form = views.BannerForm(data=banner_data)
-        assert form.validate() is True
+    def test_validate(self, banner_data):
+        form = views.BannerForm(MultiDict(banner_data))
+        assert form.validate(), str(form.errors)
         data = form.data
         defaults = {
             "fa_icon": Banner.DEFAULT_FA_ICON,
             "active": False,
+            "dismissable": False,
             "link_label": Banner.DEFAULT_BTN_LABEL,
         }
+
+        # Mash the `end` into a date object to match the form's coerced result.
+        banner_data["end"] = datetime.date.fromisoformat(banner_data["end"])
         assert data == {**banner_data, **defaults}
+
+    def test_required_fields(self, banner_data):
+        form = views.BannerForm(MultiDict())
+
+        assert form.validate() is False
+        assert set(form.errors) == set(banner_data)

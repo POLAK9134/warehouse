@@ -1,0 +1,5 @@
+{# SPDX-License-Identifier: Apache-2.0 -#}
+
+{% extends "email/_base/subject.txt" %}
+
+{% block subject %}{% trans organization_name=organization_name, team_name=team_name %}You have been added to the "{{ team_name }}" team in the "{{ organization_name }}" organization{% endtrans %}{% endblock %}
